@@ -251,7 +251,7 @@ async function drawProduct(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, l
     if (card.unit) {
       ctx.fillStyle = MUTED;
       ctx.font = font(lang, 40, 400);
-      ctx.fillText(` / ${card.unit}`, PAD + w, y);
+      ctx.fillText(` / ${display(card.unit,lang)}`, PAD + w, y);
     }
   }
 
