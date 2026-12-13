@@ -14,7 +14,7 @@ Boni is a voice-first business assistant for women in India who earn from a skil
 | Voice in and out | `web/src/voice.ts`, `server/listen.ts`, `server/speak.ts` |
 | Wispr Flow handling | `web/src/App.tsx` (the hidden field, burst detection, countdown) |
 | The screen | `web/src/App.tsx`, `web/src/cards.tsx`, `web/src/Wave.tsx`, `web/src/History.tsx` |
-| Evidence that it works | `tests/*.test.ts` (243 unit tests), `tests/evals.ts` (real-model sentences), `tests/newuser.ts` (whole chats with new owners) |
+| Evidence that it works | `tests/*.test.ts` (247 unit tests), `tests/evals.ts` (real-model sentences), `tests/newuser.ts` (whole chats with new owners) |
 
 ## Commands
 

@@ -297,7 +297,7 @@ describe('spoken wording', () => {
     const { listOf, profileSentence, line } = await import('../shared/lines.js');
     expect(listOf(['a', 'b', 'c'], 'en')).toBe('a, b and c');
     expect(listOf(['क', 'ख'], 'hi')).toBe('क और ख');
-    expect(profileSentence({ name: 'स्नेहा', town: 'चंडीगढ़', work: 'ब्यूटी पार्लर' }, 'hi')).toBe('आपका नाम स्नेहा है, और आप चंडीगढ़ में ब्यूटी पार्लर का काम करती हैं।');
+    expect(profileSentence({ name: 'स्नेहा', town: 'चंडीगढ़', work: 'ब्यूटी पार्लर' }, 'hi')).toBe('आपका नाम स्नेहा है, और चंडीगढ़ में ब्यूटी पार्लर का काम है।');
     for (const lang of ['hi', 'en', 'mr', 'gu', 'pa', 'ta', 'te'] as const) {
       expect(line('order', lang, { customer: 'X', qty: 2, item: 'Y', day: 'Z', total: 80, paid: 0, balance: 80 })).not.toContain('·');
     }

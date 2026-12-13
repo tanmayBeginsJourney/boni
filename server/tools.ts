@@ -102,6 +102,21 @@ export function skeleton(name: string): string {
     .trim();
 }
 
+const SOUNDS: Record<string, string> = { 'ा': '', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'e', 'ो': 'o', 'ौ': 'o', 'ृ': 'ri', अ: '', आ: '', इ: 'i', ई: 'i', उ: 'u', ऊ: 'u', ए: 'e', ऐ: 'e', ओ: 'o', औ: 'o' };
+/** How a name sounds, vowels kept, so Priya ji is प्रिया जी but Meena is not मोना. */
+function sound(name: string): string {
+  const latin = name.normalize('NFC').toLowerCase().replace(/aa/g, 'a').replace(/ee|ii/g, 'i').replace(/oo|uu/g, 'u').replace(/ai/g, 'e').replace(/au/g, 'o');
+  return [...latin].map((ch) => SOUNDS[ch] ?? (/[iueo]/.test(ch) ? ch : /\s/.test(ch) ? ' ' : skeleton(ch))).join('').replace(/([^iueo ])\1+/g, '$1').replace(/\s+/g, ' ').trim();
+}
+/** The customer she already has, when this is the same name written in the other script. */
+function sameInOtherScript(state: State, name: string): string | undefined {
+  const deva = (x: string) => /[ऀ-ॿ]/.test(x);
+  const names = [...new Set([...state.orders.map((o) => o.customer), ...(state.customers ?? []).map((c) => c.name)])];
+  if (names.some((n) => fold(n) === fold(name))) return undefined;
+  const hits = names.filter((n) => deva(n) !== deva(name) && sound(n) === sound(name));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
 export function findItem(state: State, query: string | undefined): Item | null {
   const q = fold(query ?? '');
   if (!q) return null;
@@ -548,7 +563,8 @@ const customerDetails = def({
     create: z.boolean().optional().describe('True to add this customer to her list. Include fields too when she has given any.'),
     fields: z.array(z.object({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(240) })).max(30).optional(),
   }),
-  run(state, input, ctx) {
+  run(state, given, ctx) {
+    const input = { ...given, customer: sameInOtherScript(state, given.customer) ?? given.customer };
     const records = state.customers ?? [];
     const key = fold(input.customer);
     const known = records.find(c => fold(c.name) === key);
@@ -566,16 +582,16 @@ const customerDetails = def({
       if (!match) return fail(state, ctx, 'err_bad_input', 'No saved details for that customer. Ask for details.');
       return { state, result: { customer: match }, card: { kind: 'details', customer: match } };
     }
-    const given = input.fields.flatMap(splitField);
+    const details = input.fields.flatMap(splitField);
     const fields = new Map(known?.fields.map(f => [fold(f.label), f]));
     const seen = new Set<string>();
-    for (const f of given) {
+    for (const f of details) {
       const label = fold(f.label);
       if (seen.has(label)) return fail(state, ctx, 'err_bad_input', 'Repeated label. Ask which value to keep.');
       fields.set(label, f);
       seen.add(label);
     }
-    if (known && given.every(f => known.fields.some(k => fold(k.label) === fold(f.label) && k.value === f.value)))
+    if (known && details.every(f => known.fields.some(k => fold(k.label) === fold(f.label) && k.value === f.value)))
       return { state, result: { saved: true, customer: known, unchanged: true }, card: { kind: 'details', customer: known } };
     const customer = { name: known?.name ?? exact ?? input.customer, updated: ctx.today, fields: [...fields.values()] };
     const next = { ...state, customers: [...records.filter(c => c !== known), customer] };
@@ -623,7 +639,8 @@ const addOrder = def({
     note: z.string().optional(),
   }),
   run(state, input, ctx) {
-    const customer = input.customer.trim().replace(/\s+/g, ' ');
+    const called = input.customer.trim().replace(/\s+/g, ' ');
+    const customer = sameInOtherScript(state, called) ?? called;
     const alternatives = [...new Set([...state.orders.map(o=>o.customer),...(state.customers ?? []).map(c=>c.name)])].filter(n=>fold(n).includes(fold(customer)));
     if (customer && alternatives.length>1 && !alternatives.some(n=>fold(n)===fold(customer))) return noCustomer(state,ctx,customer);
     if (!customer) return fail(state, ctx, 'err_bad_input', 'The customer name is missing. Ask who the order is for.');
@@ -635,14 +652,17 @@ const addOrder = def({
     const wanted = (input.item ?? '').trim();
     const item = findItem(state, wanted) ?? (!wanted && state.items.length === 1 ? state.items[0] : null);
     const qty = input.qty ?? 1;
-    const itemName = item?.name ?? wanted;
+    const itemName = item?.name ?? state.orders.findLast((o) => skeleton(o.item) === skeleton(wanted) && skeleton(wanted).length > 2)?.item ?? wanted;
     if (!itemName) return fail(state, ctx, 'err_bad_input', 'Which item is the order for? Use ask, with her item names as options. Nothing was saved.');
-    if (input.total === undefined && !item) {
+    // Not on her price list, but she has sold it before: what the last one went for, read back to her like any price.
+    const before = item || input.total !== undefined ? undefined
+      : [...state.orders].reverse().find((o) => o.status !== 'cancelled' && !o.opening && o.qty > 0 && o.total > 0 && (fold(o.item) === fold(itemName) || skeleton(o.item) === skeleton(itemName)));
+    if (input.total === undefined && !item && !before) {
       return fail(state, ctx, 'err_no_item_price', `"${itemName}" is not in her price list, so the total cannot be worked out. Ask her the price of one, or the total for this order. Nothing was saved.`, {
         item: itemName,
       });
     }
-    const total = rupees(input.total ?? qty * (item?.price ?? 0));
+    const total = rupees(input.total ?? qty * (item?.price ?? (before ? before.total / before.qty : 0)));
     const advance = rupees(input.advance ?? 0);
     if (advance > total) {
       return fail(state, ctx, 'err_advance_over', `The advance ₹${advance} is more than the order total ₹${total}. Check the numbers with her. Nothing was saved.`, { advance, total });
@@ -690,7 +710,7 @@ const addOrder = def({
     return {
       state: next,
       card: { kind: 'order', order, balance },
-      result: { saved: true, ...orderResult(order, ctx), advance },
+      result: { saved: true, ...orderResult(order, ctx), advance, ...(before ? { price_from_her_last_order: rupees(before.total / before.qty) } : {}) },
       chips: balance > 0 ? [chip('payment_received', ctx.lang, order.customer), chip('reminder', ctx.lang, order.customer)] : [chip('today', ctx.lang)],
     };
   },
@@ -969,6 +989,7 @@ const updateOrder = def({
   schema: z.object({
     id: z.number().optional().describe('Order id from state'),
     customer: z.string().optional(),
+    new_customer: z.string().trim().min(1).max(100).optional().describe('The right name, when the order was written under the wrong one ("Meera, not Meena"). Never put a name correction in note.'),
     status: z.enum(['open', 'delivered', 'cancelled']).optional(),
     action: z.enum(['partial','return','refund','keep','redo','ready','note']).optional().describe('partial/return use quantity, refund only for money actually returned, keep records retained advance, redo reopens without charging, ready marks pickup date'),
     quantity: z.number().positive().optional(),
@@ -1079,7 +1100,16 @@ const updateOrder = def({
         });
       }
     }
-    const out: State = { ...state, ledger, orders: state.orders.map((o) => (o.id === next.id ? next : o)) };
+    let customers = state.customers;
+    if (input.new_customer && fold(input.new_customer) !== fold(order.customer)) {
+      // The job was written under the wrong name: it, its payments, and details kept only for it, move to the right one.
+      const from = fold(order.customer);
+      next.customer = input.new_customer;
+      ledger = ledger.map((e) => (e.orderId === next.id ? { ...e, note: e.note.replace(order.customer, next.customer) } : e));
+      if (!state.orders.some((o) => o.id !== next.id && fold(o.customer) === from) && !customers?.some((c) => fold(c.name) === fold(next.customer)))
+        customers = customers?.map((c) => (fold(c.name) === from ? { ...c, name: next.customer } : c));
+    }
+    const out: State = { ...state, ...(customers ? { customers } : {}), ledger, orders: state.orders.map((o) => (o.id === next.id ? next : o)) };
     const balance = balanceOf(next);
     return {
       state: out,

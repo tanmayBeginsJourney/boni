@@ -35,7 +35,7 @@ const ONES: Record<string, number> = Object.fromEntries(
     एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, छह: 6, 'छः': 6, छे: 6, सात: 7, आठ: 8, नौ: 9, दस: 10,
     बीस: 20, तीस: 30, चालीस: 40, पचास: 50, साठ: 60, सत्तर: 70, अस्सी: 80, नब्बे: 90,
     ek: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, chah: 6, saat: 7, aath: 8, nau: 9, das: 10, dus: 10,
-    bees: 20, bis: 20, tees: 30, chalis: 40, chaalis: 40, pachas: 50, pachaas: 50, sattar: 70, assi: 80, nabbe: 90,
+    bees: 20, bis: 20, tees: 30, chalis: 40, chaalis: 40, pachas: 50, pachaas: 50, ikyavan: 51, bawan: 52, baavan: 52, tirpan: 53, chauvan: 54, pachpan: 55, pachpann: 55, chhappan: 56, chappan: 56, sattavan: 57, athavan: 58, atthavan: 58, unsath: 59, painsath: 65, pachhattar: 75, pichhattar: 75, pachasi: 85, pachanve: 95, pichanve: 95, ikkis: 21, baais: 22, teis: 23, chaubis: 24, sattais: 27, paintees: 35, chaalees: 40, pentalis: 45, sattar: 70, assi: 80, nabbe: 90,
     one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15,
     ग्यारह: 11, बारह: 12, तेरह: 13, चौदह: 14, पंद्रह: 15, सोलह: 16, सत्रह: 17, अठारह: 18, उन्नीस: 19, इक्कीस: 21, बाईस: 22, तेईस: 23, चौबीस: 24,
     पच्चीस: 25, छब्बीस: 26, सत्ताईस: 27, अट्ठाईस: 28, उनतीस: 29, इकतीस: 31, बत्तीस: 32, तैंतीस: 33, चौंतीस: 34, पैंतीस: 35, छत्तीस: 36, सैंतीस: 37, अड़तीस: 38,

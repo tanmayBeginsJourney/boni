@@ -7,10 +7,12 @@ import type { Lang, State } from './types.js';
 // Spoken confirmations are rarely one word: "हाँ, लिख दे", "हाँ ठीक है, ये ठीक है", "yes go ahead". A reply that
 // starts as a yes (or is a plain agreement) and carries no number and no change is a yes. A bare no is a no;
 // a no with a correction in it ("नहीं, तेल 180 का था") is neither, and goes to the assistant as a new message.
-const YES_WORDS = /^(?:हाँ|हां|हा|हाँजी|जी|जी हाँ|जी हां|हाँ जी|हां जी|ठीक|सही|बिल्कुल|बिलकुल|ओके|अच्छा|चलो|लिख|सेव|कर दो|हो|होय|બરાબર|હા|ਹਾਂ|ਜੀ|ਠੀਕ|ਸਹੀ|ஆம்|ஆமா|சரி|అవును|సరే|haan|han|haa|ha|ji|haanji|theek|thik|sahi|bilkul|ok|okay|yes|yeah|yep|yup|sure|right|correct|done|go ahead|save|likh|kar do|perfect)(?=$|[\s,.!।?])/iu;
+const YES_WORDS = /^(?:हाँ|हां|हा|हाँजी|जी|जी हाँ|जी हां|हाँ जी|हां जी|ठीक|सही|बिल्कुल|बिलकुल|ओके|अच्छा|चलो|लिख|सेव|कर दो|हो|होय|acc?hh?a+|બરાબર|હા|ਹਾਂ|ਜੀ|ਠੀਕ|ਸਹੀ|ஆம்|ஆமா|சரி|అవును|సరే|haan|han|haa|ha|ji|haanji|theek|thik|sahi|bilkul|ok|okay|yes|yeah|yep|yup|sure|right|correct|done|go ahead|save|likh|kar do|perfect)(?=$|[\s,.!।?])/iu;
 const AGREE = /(?:ठीक है|सही है|लिख दो|लिख दे|लिख लो|लिख लीजिए|सेव कर|कर दो|कर दीजिए|that'?s right|looks good|all good|save it|go ahead|theek hai|sahi hai|likh do|likh de|kar do)/iu;
 const NO_WORDS = /^(?:नहीं|नही|ना|मत|रहने दो|गलत|ग़लत|रद्द|નહીં|ના|ਨਹੀਂ|ਨਾ|இல்லை|వద్దు|కాదు|no|nope|nah|nahi|nahin|nai|cancel|galat|wrong|mat|rehne do|don'?t)(?=$|[\s,.!।?])/iu;
 const CHANGE = /\d|नहीं|नही|मत|गलत|ग़लत|बदल|लेकिन|मगर|पर\s|बल्कि|सिर्फ|\bnot?\b|\bnahi|\bbut\b|\bchange|instead|galat|badal|lekin/iu;
+
+const AGREEING = /^(?:haa*n*|haanji|hanji|ji|jee|theek|thik|thek|hai|hain|h|sahi|sahee|bilkul|ok|okay|yes|yeah|yep|yup|sure|right|correct|done|go|ahead|save|likh|likho|do|de|lo|kar|karo|dijiye|dena|lijiye|perfect|accha*|acha*|chalo|bas|ye|yeh|yahi|wahi|sab|it|that'?s|that|is|this|looks|all|good|please|thanks|thank|you|hona|chahiye|pakka|ekdum|aap|fine|great|हाँ|हां|हा|हाँजी|जी|ठीक|है|हैं|सही|बिल्कुल|बिलकुल|ओके|अच्छा|चलो|लिख|लिखो|सेव|कर|करो|दो|दे|लो|दीजिए|दीजिये|लीजिए|देना|हो|होय|ये|यह|यही|वही|सब|बस|पक्का|एकदम|शुक्रिया|धन्यवाद|आप|बरोबर|आहे|करा|चालेल)$/iu;
 
 export function decision(text: string) {
   const said = text.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -19,8 +21,10 @@ export function decision(text: string) {
   if (Object.values(REVIEW).some(r => r.no.toLowerCase() === word)) return 'no';
   // A bare spoken "हाँ" often comes back from speech-to-text as "Huh" or "Hmm".
   if (/^(?:huh|hun+|hm+|hmm+|haa+n*|हं|हूं|हूँ|हम्म|हम)$/iu.test(word)) return 'yes';
-  const words = word.split(/[\s,]+/).filter(Boolean);
-  if (words.length <= 10 && !CHANGE.test(word) && (YES_WORDS.test(word) || AGREE.test(word))) return 'yes';
+  const words = word.split(/[\s,.!।?]+/u).filter(Boolean);
+  // Only a yes and nothing else: "Anita wali cancel kar do" and "haan, aur Meera ka bhi likh do" hold a new request too.
+  const more = /[a-z\u0900-\u097f]/i.test(word) && words.some(w => /[a-z\u0900-\u097f]/i.test(w) && !AGREEING.test(w));
+  if (!more && words.length <= 10 && !CHANGE.test(word) && (YES_WORDS.test(word) || AGREE.test(word))) return 'yes';
   if (words.length <= 4 && NO_WORDS.test(word) && !/\d/.test(word)) {
     // "नहीं" alone, or with only filler after it ("नहीं जी", "no thanks"), cancels.
     const rest = word.replace(NO_WORDS, '').replace(/[\s,.!।?]+/g, ' ').trim();
@@ -33,11 +37,14 @@ export function decision(text: string) {
  * True when her next words change what was just read back ("नहीं, तेल 180 का था", "हाँ पर 600 एडवांस था") rather
  * than move on. Moving on to the next thing is how people agree, so that keeps the change.
  */
-export function corrects(text: string): boolean {
+export function corrects(text: string, pending = ''): boolean {
   const said = text.trim();
+  // "Kavita nahi Kamla", "Meera not Meena": a no beside a word from what was just read back.
+  const about = new Set(pending.toLowerCase().match(/[\p{L}\p{M}\d]{2,}/gu) ?? []);
+  for (const m of said.toLowerCase().matchAll(/([\p{L}\p{M}\d]{2,})\s+(?:ji\s+|जी\s+)?(?:nahi|nahin|not|नहीं|नही|नाही|નહીં|ਨਹੀਂ)[\s,]+([\p{L}\p{M}\d]{2,})/gu)) if (about.has(m[1]) || about.has(m[2])) return true;
   return NO_WORDS.test(said) || FIX.test(said) || (YES_WORDS.test(said) && BUT.test(said));
 }
-const FIX = /(?:\S\s+(?:nahi|nahin|नहीं|नही)\s*[,;]|\b(?:galat|wrong|instead|actually|badal (?:do|dijiye|dena)|change (?:it|that|karo|kar do))\b|गलत|ग़लत|बदल (?:दो|दीजिए|देना)|\d[\d,]*\s*(?:ka|ki|ke|rupaye|rupees|का|की|के|रुपये|रुपए)?\s*(?:tha|thi|the|था|थी|थे)(?=$|[\s,.!।]))/iu;
+const FIX = /(?:\S\s+(?:nahi|nahin|नहीं|नही)\s*[,;]|\b(?:galat|wrong|instead|actually|(?:make|move|keep) it|badal (?:do|dijiye|dena)|change (?:it|that|karo|kar do))\b|गलत|ग़लत|बदल (?:दो|दीजिए|देना)|\d[\d,]*\s*(?:ka|ki|ke|rupaye|rupees|का|की|के|रुपये|रुपए)?\s*(?:tha|thi|the|था|थी|थे)(?=$|[\s,.!।]))/iu;
 const BUT = /\b(?:but|lekin|magar|balki|par|except)\b|लेकिन|मगर|बल्कि|पर\s/iu;
 
 /** "Ruko, ek minute": she wants a moment, and has neither agreed nor moved on. */
@@ -158,6 +165,17 @@ export function readback(before: State, after: State, lang: Lang): string {
     }
     if (same && old.status === 'open' && o.status === 'delivered' && old.paid === o.paid && !o.estimate && !o.refundDue) {
       rows.push(fill(sp.given, { who: o.customer, item: o.item }) + ' ' + settle);
+      continue;
+    }
+    if (old && old.status === 'open' && o.status === 'cancelled' && old.paid === o.paid && old.total === o.total && old.due === o.due) {
+      rows.push(fill(sp.dropped, { who: o.customer, item: o.item, day: formatDay(o.due, lang) }) + (o.refundDue ? ' ' + b.refund + ' ₹' + o.refundDue + stop : o.advanceKept ? ' ' + s.advance + ' ₹' + o.paid + ' ' + b.kept + stop : ''));
+      continue;
+    }
+    if (old && plain && old.status === 'open' && old.paid === o.paid && !old.estimate && !old.ready) {
+      // A day, time, quantity, price or name put right: the whole job again, the way it was first read.
+      const unit = after.items.find(i => i.name === o.item)?.unit;
+      rows.push(fill(sp.job, { when: when(o), who: o.customer, item: o.qty > 1 ? [o.qty, unit, o.item].filter(Boolean).join(' ') : o.item }) + ' '
+        + fill(o.paid === 0 ? sp.nothing : left === 0 ? sp.full : sp.sums, { total: indian(o.total), paid: indian(o.paid), left: indian(left) }));
       continue;
     }
     const head = fill(say.order, { who: o.customer, qty: o.qty, item: o.item, day: formatDay(o.due, lang) });

@@ -87,7 +87,7 @@ const HI = {
   order_delivered: ["{customer} का ऑर्डर पहुँच गया, लिख लिया। अब ₹{balance} लेने बाकी हैं।", "ठीक है, {customer} का सामान पहुँच गया। ₹{balance} अभी लेने बाकी हैं।"],
   order_cancelled: ['{customer} का ऑर्डर रद्द कर दिया।', 'ठीक है, {customer} का ऑर्डर हटा दिया।'],
   assistant_readback: "आप मुझे {assistant} बुलाएँगी।",
-  profile_readback: "आपका नाम {name} है, और आप {town} में {work} का काम करती हैं।",
+  profile_readback: "आपका नाम {name} है, और {town} में {work} का काम है।",
   details: "{name} के बारे में लिखा है, {fields}।",
   order_progress: "{customer} के {qty} {item} में से {done} पहुँच गए हैं।",
   order_estimate: "{customer} के {item} का अंदाज़न दाम {total} है, पक्का होने पर बदल देंगे।",

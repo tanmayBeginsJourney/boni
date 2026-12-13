@@ -14,7 +14,7 @@ import { missingNaap } from '../shared/naap.js';
 import { ENGLISH, ROMAN_INDIC, looksEnglish, looksHinglish } from '../shared/words.js';
 import { fillHeld, heldMemo, lastHeld, type Held } from './held.js';
 import { SYSTEM_PROMPT } from './prompt.js';
-import { isToolName, runTool, toolDefinitions, type Ctx } from './tools.js';
+import { isToolName, runTool, skeleton, toolDefinitions, type Ctx } from './tools.js';
 import { asciiDigits, asksDueToday, brainTurn, correctedCost, numbersAndWords, plan, priorHistory, spokenNumbers } from './brain.js';
 
 export const DEFAULT_MODEL = 'claude-haiku-5-5';
@@ -596,6 +596,8 @@ export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: st
   // transcript) is answered in Devanagari. Only a message that is itself English stays English.
   const want = req.lang==='hi' && detected.script==='latin' && detected.label!=='English'
     ? { label:'Spoken Hindi in Devanagari script. No romanized Hindi, even though her words came in Latin letters; write names in Devanagari too.',script:'deva' as const } : detected;
+  // "Tell me in English": asked for outright, it wins over the screen's language for this answer.
+  if (/\bin english\b|english (?:me|mein|main)\b|अंग्रेज़?ी में|इंग्लिश में/iu.test(req.text)) Object.assign(want, { label: 'English', script: 'latin' });
   const replyTag = `<reply_in>${want.label}</reply_in>`;
   const hinglish = want.label.startsWith('Hinglish');
   // Her last few replies from Saathi, so this one does not open or run the same way.
@@ -603,7 +605,23 @@ export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: st
   const saidBefore = recent.length ? `<said_before>\n${recent.map((t) => `- ${t}`).join('\n')}\n</said_before>` : '<said_before>nothing yet</said_before>';
   // Said last, where the reply is about to be written: the few habits that make her sound like a person.
   const reminder = `<reminder>If her latest message gives something to keep, save it with the right tools before you speak, along with anything she said earlier in this chat that never reached <state>. A greeting, a question or a chat needs nothing saved. Never ask for anything already in <state> or in this chat. If one detail is missing, save the rest and ask only for that. Spoken aloud: one or two short sentences, a little more when she asks for advice or an explanation. Full spoken sentences, never a comma list of fields. No preamble or dot-separated lists. For a greeting, thanks, small talk, a joke or a feeling: no rupee figures, and at most one passing mention of her work, often none.</reminder>`;
-  const closing = `${saidBefore}\n${reminder}\n${replyTag}`;
+  // Her save is read back before your words reach her, so an answer to anything else she asked must be marked to come first.
+  const asks = /[?？]|\b(?:kya|kaun|kaise|kitn[aei]|kab|kahan|kyun|what|how|who|when|why|can you|could you|kay|shu|su)\b|क्या|कौन|कैसे|कितन|कब|कहाँ|क्यों|काय|कसं|શું|કેટલ|કેવી|ਕੀ|ਕਿੰਨ|என்ன|எவ்வளவு|எப்படி|ఏమి|ఏం|ఎంత|ఎలా/iu.test(req.text)
+    ? '\n<aside>If you save something this turn and she also asked you a separate question, write the answer to that question first, then " || ", then the sentence about the save. Otherwise never write ||.</aside>' : '';
+  // Number words are worked out in code: "pachpan sau" is 5500.
+  // "Uska", "unka": the customers spoken of in this chat, the latest first, so a pronoun lands on the right one.
+  const names = [...new Set([...(req.state.customers ?? []).map((c) => c.name), ...req.state.orders.map((o) => o.customer)])];
+  const spoken: string[] = [];
+  for (const m of [...history].reverse()) {
+    const said = ` ${skeleton(m.text)} `;
+    const here = names.map((n) => ({ n, at: said.lastIndexOf(` ${skeleton(n)} `) })).filter((x) => x.at >= 0 && skeleton(x.n).length >= 2).sort((a, b) => b.at - a.at);
+    for (const { n } of here) if (!spoken.includes(n)) spoken.push(n);
+    if (spoken.length >= 3) break;
+  }
+  const people = spoken.length ? `\n<last_spoken_of>${spoken.slice(0, 3).join(', ')} (latest first; "uska", "unka", "wo" mean the first unless her words say otherwise)</last_spoken_of>` : '';
+  const heard = spokenNumbers(req.text).filter((n) => n >= 20 && !numbersIn(req.text).includes(n));
+  const numbers = heard.length ? `\n<numbers_heard>${heard.join(', ')}</numbers_heard>` : '';
+  const closing = `${saidBefore}${people}${numbers}${asks}\n${reminder}\n${replyTag}`;
   const userText = req.photo && req.text === STRINGS[req.lang].photo
     ? 'Read this page. Extract legible details in the original units. For clear named measurements, a written order or a rate sheet propose the appropriate tool in one turn. Call that tool now: the app reads every change back to her and saves only on her yes, so never ask permission to save. Otherwise summarize what you see and ask one short question. Do not post screenshot payments.'
     : req.text;
@@ -681,7 +699,8 @@ export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: st
     }
     // She named a figure and got words back with no tool behind them: an amount may have been heard and not kept,
     // however it was worded. One look settles it.
-    const unkept = !calls.length && [...numbersIn(req.text), ...spokenNumbers(req.text)].some((n) => n >= 10);
+    const onlyAsks = text.split(/(?<=[।.!?？])\s+/u).every((x) => /[?？]$/u.test(x.trim()));
+    const unkept = !calls.length && !onlyAsks && [...numbersIn(req.text), ...spokenNumbers(req.text)].some((n) => n >= 10);
     if (state === req.state && !claimChecked && (CLAIM.test(text) || unkept)) {
       claimChecked = true;
       guardRewrites++;
@@ -755,7 +774,12 @@ export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: st
           // The question and its options must be in her language too. Saved names stay as saved.
           const saved = new Set([...state.orders.map((o) => o.customer.trim()), ...state.items.flatMap((i) => [i.name, i.unit])]);
           const off = (o: string) => !saved.has(o.trim()) && wrongScript(o, want.script);
-          if (wrongScript(out.ask.question, want.script) || out.ask.options.some(off)) {
+          // "Nida ka cake likh liya hai, daam kitna?": nothing but her name is in the book yet, so the first half is not true.
+          const kept = state.orders !== req.state.orders || state.ledger !== req.state.ledger || state.items !== req.state.items;
+          if (!kept && !claimChecked && CLAIM.test(out.ask.question)) {
+            claimChecked = true;
+            out = { state, result: { error: 'Your question says something is already written down, but the job is not saved yet. Call ask again with only the question, without saying it was saved.' } };
+          } else if (wrongScript(out.ask.question, want.script) || out.ask.options.some(off)) {
             if (languageRetries < 1) {
               // Hand it back once instead of showing it.
               languageRetries++;
@@ -871,6 +895,7 @@ export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: st
   }
   say = tidy(say, want.script);
   const wrote = state !== req.state;
+  if (!wrote || say.split('||').length !== 2) say = say.replace(/\s*\|\|\s*/g, ' ').trim();
   if (!wrote && !asked && CLAIM.test(say)) {
     guardReplaced = true;
     say = fallback();

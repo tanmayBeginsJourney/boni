@@ -799,7 +799,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
       return true;
     }
     const told = readback(pending.base, pending.data, S.lang);
-    if (corrects(text) || pending.base !== S.data || today !== pending.day) {
+    if (corrects(text, pending.text + ' ' + told + ' ' + display(told, 'hl')) || pending.base !== S.data || today !== pending.day) {
       // Not saved, but every detail goes along with her correction.
       remember(pending.text, told, pending.attachment, undefined, { ...pending, card: undefined });
     } else {
@@ -862,7 +862,10 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
     }
     const turn = { memo,via,duration,clip,attachment: attachment?.blob, base: req.state, data: result.state, text, answer, chips, card, expires: Date.now() + 600000, day: today };
     if (!result.wrote) return publish(turn, false);
-    if (needsNoCheck(req.state, result.state)) return publish(turn, true);
+    // She asked something in the same breath: that answer comes before the readback, not after her yes.
+    const [aside, rest] = answer.includes('||') ? answer.split('||').map(x => x.trim()) : ['', answer];
+    turn.answer = rest || aside;
+    if (needsNoCheck(req.state, result.state)) return publish({ ...turn, answer: [aside, rest].filter(Boolean).join(' ') }, true);
     const prompt = readback(req.state, result.state, lang);
     if (!prompt) {
       if (JSON.stringify(req.state) !== JSON.stringify(result.state)) throw Error();
@@ -872,7 +875,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
     keepDraft(turn);
     const r = REVIEW[lang];
     set({ reviewing: true, chips: [{ label: r.yes }, { label: r.no }] });
-    reply(prompt);
+    reply(aside && rest ? aside + '\n' + prompt : prompt);
   } catch {
     set({ busy: false, doing: null, note: 'turn', retry: { text, via }, pending: attachment });
     if (typeof navigator !== 'undefined') void refreshHealth();

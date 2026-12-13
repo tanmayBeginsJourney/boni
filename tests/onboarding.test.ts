@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../server/app.js';
 import { oneSumAway } from '../server/agent.js';
-import { plan } from '../server/brain.js';
+import { plan, spokenNumbers } from '../server/brain.js';
 import { runTool } from '../server/tools.js';
 import { resolveDay } from '../shared/dates.js';
-import { corrects, needsNoCheck, readback } from '../shared/review.js';
+import { corrects, decision, needsNoCheck, readback } from '../shared/review.js';
 import { looksEnglish, looksHinglish } from '../shared/words.js';
 import { EMPTY_STATE, type State } from '../shared/types.js';
 
@@ -113,6 +113,24 @@ describe('the checks', () => {
     expect(runTool('record_payment', two, { customer: 'Sharma ji', amount: 150, was: 999, correct_last: true }, ctx).state).toBe(two);
     const given = runTool('update_order', two, { customer: 'Gupta ji', status: 'delivered' }, ctx).state;
     expect(readback(two, given, 'hl')).toMatch(/^Gupta ji ko blouse de diya\. Gupta ji ka hisaab barabar\./);
+  });
+  it('takes only a bare yes as yes, so a request in the same breath is never swallowed', () => {
+    for (const t of ['haan', 'haan ji likh do', 'theek hai kar do', 'yes go ahead', 'हाँ, ठीक है।', 'acha']) expect(decision(t), t).toBe('yes');
+    for (const t of ['Anita wali cancel kar do', 'haan aur Meera ka facial bhi likh do', 'haan, tum kya kar sakti ho', 'poster bana kar do']) expect(decision(t), t).toBeNull();
+  });
+  it('hears a name put right', () => {
+    expect(corrects('kavita nahi kamla and make it dedh hazaar', 'do blouse Kavita ke liye')).toBe(true);
+    expect(corrects('Meera not Meena', 'Meena ka facial')).toBe(true);
+    expect(corrects('customer nahi dikh raha', 'Meena ka facial')).toBe(false);
+    const shopped = runTool('update_order', shop, { customer: 'Pooja', new_customer: 'Puja Verma' }, ctx).state;
+    expect(shopped.orders).toMatchObject([{ customer: 'Puja Verma', paid: 500 }]);
+  });
+  it('reads fifty-five hundred', () => expect(spokenNumbers('pachpan sau ka suit')).toEqual([5500]));
+  it('knows the same customer in the other script, and no one else', () => {
+    const old: State = { ...EMPTY_STATE, nextOrderId: 3, orders: [{ id: 1, customer: 'प्रिया जी', item: 'आम का अचार', qty: 2, due: ctx.today, total: 72, paid: 72, status: 'delivered' }, { id: 2, customer: 'मोना', item: 'Suit', qty: 1, due: ctx.today, total: 800, paid: 0, status: 'open' }] };
+    const add = (customer: string, item: string) => runTool('add_order', old, { customer, item, qty: 3, day: 'tomorrow' }, ctx).state.orders.at(-1);
+    expect(add('Priya ji', 'aam ka achaar')).toMatchObject({ customer: 'प्रिया जी', item: 'आम का अचार', total: 108 });
+    expect(add('Meena', 'Suit')).toMatchObject({ customer: 'Meena' });
   });
   it('always checks money with her', () => expect(needsNoCheck(shop, runTool('record_payment', shop, { customer: 'Pooja', amount: 100 }, ctx).state)).toBe(false));
   it('lets a figure through when it is one right sum away', () => {
