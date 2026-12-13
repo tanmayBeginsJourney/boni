@@ -71,7 +71,9 @@ export function App() {
   const composeDraft=useRef('');
   const [via,setVia]=useState<Via>('typed');
   const latestClip=useRef<Blob|undefined>(undefined);
-  const hi=st.lang==='hi', name=assistant(profile,st.contact,st.lang);
+  // Both Hindi choices use the Hindi wording: Devanagari for shuddh Hindi, the Hinglish twin in Latin letters for Hinglish.
+  const hi=st.lang==='hi'||st.lang==='hl', name=assistant(profile,st.contact,st.lang);
+  const hn=(dev:string,latin:string)=>st.lang==='hl'?latin:dev;
   const t=(v:string)=>display(v,st.lang,name);
   const now=()=>new Date().toTimeString().slice(0,5);
   const [opened]=useState(now);
@@ -95,15 +97,15 @@ export function App() {
         if(matches.length===1&&/बाकी|baa?ki|balance|owe|due/i.test(normalized)){
           const order=matches[0];
           card={kind:'order',order,balance:balanceOf(order)};
-        }else if(/^(इस महीने कितना आया|Is mahine kitna aaya|How much came in this month)\?$/i.test(question)){
+        }else if(/^(इस महीने कितना आया|Is mahine kitna aaya|How much came in this month)\??$/i.test(question)){
           card=ledgerCard(st.data,st.today);
         }
       }
       if(wrote){
-        answer=hi?'कुछ बदलना हो तो चैट में बोलिए।':'To make changes, ask in chat.';
+        answer=hi?hn('कुछ बदलना हो तो चैट में बोलिए।','Kuch badalna ho toh chat mein boliye.'):'To make changes, ask in chat.';
         card=undefined;
       }
-    }catch{answer=hi?'एक बार फिर पूछिए।':'Please ask again.';card=undefined}
+    }catch{answer=hi?hn('एक बार फिर पूछिए।','Ek baar phir poochhiye.'):'Please ask again.';card=undefined}
     if(sequence.current!==token)return;
     setAsking(false);setResult({...base,answer,card});
     if(st.speaker&&!document.hidden)replay(answer,'query-answer');
@@ -440,7 +442,7 @@ export function App() {
   }, [st.busy]);
 
   useEffect(() => {
-    document.documentElement.lang = st.lang;
+    document.documentElement.lang = st.lang==='hl'?'hi-Latn':st.lang;
   }, [st.lang]);
 
   useEffect(() => {
@@ -567,25 +569,25 @@ export function App() {
   };
 
   const showQuick=!st.busy&&!live;
-  const choices=st.reviewing&&hi?[{label:'हाँ, सही है',say:REVIEW.hi.yes},{label:'नहीं',say:REVIEW.hi.no}]:st.chips;
+  const choices=st.reviewing&&hi?[{label:hn('हाँ, सही है','Haan, sahi hai'),say:REVIEW.hi.yes},{label:hn('नहीं','Nahi'),say:REVIEW.hi.no}]:st.chips;
   const quick=(showQuick||focusMode&&st.reviewing&&!busy)&&(st.retry||choices.length>0||st.undoState||st.note==='noSpeech')&&<div className="bn-quick">
     {st.retry?<button className="bn-quick__btn" onClick={retryLast}>{t(s.err.retry)}</button>:choices.map((c,i)=><button key={i} className="bn-quick__btn" onClick={()=>sendChip(c.say??c.label)}>{t(c.label)}</button>)}
     {st.note==='noSpeech'&&misses.current>=2&&!choices.length&&(['today','new_order','who_owes'] as const).map(k=><button className="bn-quick__btn" key={k} onClick={()=>sendChip(chip(k,st.lang).label)}>{t(chip(k,st.lang).label)}</button>)}
-    {st.undoState&&!st.reviewing&&!query&&<button className="bn-quick__btn" onClick={undoLast}><Undo2 size={16}/> {hi?'वापस लें':t(s.undo)}</button>}
+    {st.undoState&&!st.reviewing&&!query&&<button className="bn-quick__btn" onClick={undoLast}><Undo2 size={16}/> {hi?hn('वापस लें','Waapas lein'):t(s.undo)}</button>}
   </div>;
-  const input=<textarea tabIndex={!keyboard&&!query&&!text?-1:0} ref={field} rows={1} className="field field--open" placeholder={query?(hi?'कुछ भी पूछिए':'Ask anything'):hi?'बोलो':'Message'} value={text} aria-label={query?(hi?'खोजें':'Search'):(hi?'संदेश':'Message')} onChange={onInput} onKeyDown={onFieldKey}/>;
-  const rec=<div className="bn-input bn-input--rec"><span className="bn-recdot"/><span className="bn-rectime"><Timer start={recordingStarted.current}/></span><Bars live={level} count={12}/><span className="bn-rechint">{transcribing?<Live/>:hi?'भेजने के लिए फिर दबाएँ':'Tap again to send'}</span></div>;
+  const input=<textarea tabIndex={!keyboard&&!query&&!text?-1:0} ref={field} rows={1} className="field field--open" placeholder={query?(hi?hn('कुछ भी पूछिए','Kuch bhi poochho'):'Ask anything'):hi?hn('बोलो','Bolo'):'Message'} value={text} aria-label={query?(hi?hn('खोजें','Search'):'Search'):(hi?'संदेश':'Message')} onChange={onInput} onKeyDown={onFieldKey}/>;
+  const rec=<div className="bn-input bn-input--rec"><span className="bn-recdot"/><span className="bn-rectime"><Timer start={recordingStarted.current}/></span><Bars live={level} count={12}/><span className="bn-rechint">{transcribing?<Live/>:hi?hn('भेजने के लिए फिर दबाएँ','Dobara dabao, bhej do'):'Tap again to send'}</span></div>;
   if(panel)return <History st={st} ctx={ctx} onClose={closePanel} search={openSearch} start={panelStart}/>;
   if(query){
-    const examples=hi?['कल क्या काम है?','इस महीने कितना आया?',st.data.items[0]?t(st.data.items[0].name)+' का दाम क्या है?':'किसका कितना बाकी है?']:['What’s on tomorrow?','How much came in this month?','Who owes me?'];
+    const examples=st.lang==='hl'?['Kal kya kaam hai?','Is mahine kitna aaya?',st.data.items[0]?t(st.data.items[0].name)+' ka rate kya hai?':'Kiska kitna baaki hai?']:hi?['कल क्या काम है?','इस महीने कितना आया?',st.data.items[0]?t(st.data.items[0].name)+' का दाम क्या है?':'किसका कितना बाकी है?']:['What’s on tomorrow?','How much came in this month?','Who owes me?'];
     return <div className="bn-root shell">
       <header className="bn-header query-head">
-        <button className="bn-iconbtn" onClick={back} aria-label={hi?'वापस':'Back'}><ArrowLeft/></button>
+        <button className="bn-iconbtn" onClick={back} aria-label={hi?hn('वापस','Back'):'Back'}><ArrowLeft/></button>
         {listening?rec:<div className="bn-input">{input}</div>}
-        <button className={'bn-mic'+(listening?' bn-mic--rec':'')} disabled={busy} aria-label={hi?'पूछें':'Ask'} onClick={()=>text.trim()&&!listening?submit(text,'typed'):toggle()}>{text.trim()&&!listening?<Send/>:<Mic/>}</button>
+        <button className={'bn-mic'+(listening?' bn-mic--rec':'')} disabled={busy} aria-label={hi?hn('पूछें','Ask'):'Ask'} onClick={()=>text.trim()&&!listening?submit(text,'typed'):toggle()}>{text.trim()&&!listening?<Send/>:<Mic/>}</button>
       </header>
       <div className="bn-wall query-wall"><div className="bn-thread">
-        {result&&<div className="ba-sheet"><div className="ba-cap">{hi?'आपने पूछा':'Your question'}</div>
+        {result&&<div className="ba-sheet"><div className="ba-cap">{hi?hn('आपने पूछा','Aapne poochha'):'Your question'}</div>
           <Note strip out text={t(result.question)} time={result.time} duration={result.duration} clip={result.clip} id="query-user"/>
           <p className="bn-text">{t(result.question)}</p><div className="ba-rule"/>
           <div className="answer"><Avatar small/>{asking?<Live/>:<><strong className="bn-text">{t(result.answer)}</strong><PlayNote text={t(result.answer)} id="query-answer"/></>}</div>
@@ -598,7 +600,7 @@ export function App() {
   }
   if(focusMode&&!mini)return <div className="bn-root shell ba-call">
     <div className="bn-composer parked">{input}</div>
-    <div className="call-head"><button className="bn-iconbtn" aria-label={hi?'चैट':'Chat'} onClick={()=>minimize(true)}><ChevronDown/></button></div>
+    <div className="call-head"><button className="bn-iconbtn" aria-label={hi?hn('चैट','Chat'):'Chat'} onClick={()=>minimize(true)}><ChevronDown/></button></div>
     <div className="call-title"><h1 className="ba-callname">{name}</h1><Timer start={callStart}/></div>
     <div className="call-center"><Avatar/><Bars big count={12} live={level}/>
       {busy?<Live/>:<p aria-live="polite">{t(live?.text||line)}</p>}
@@ -606,7 +608,7 @@ export function App() {
     </div>
     <div className="call-controls">
       <button aria-label={t(s.speaker)} aria-pressed={st.speaker} onClick={()=>setSpeaker(!st.speaker)}>{st.speaker?<Volume2/>:<VolumeX/>}</button>
-      <button aria-label={hi?'माइक':'Mic'} aria-pressed={muted} onClick={()=>{if(!muted){cancelListen();putText('')}mute(!muted)}}>{muted?<MicOff/>:<Mic/>}</button>
+      <button aria-label={hi?hn('माइक','Mic'):'Mic'} aria-pressed={muted} onClick={()=>{if(!muted){cancelListen();putText('')}mute(!muted)}}>{muted?<MicOff/>:<Mic/>}</button>
       <button aria-label={t(b.end)} onClick={end}><PhoneOff/></button>
     </div>
   </div>;
@@ -614,13 +616,13 @@ export function App() {
   const standalone=st.view&&st.view.show!==last?.card;
   const bubble=(body:React.ReactNode,out=false)=><div className={'bn-row'+(out?' bn-row--out':'')}><div className={'bn-bubble bn-bubble--'+(out?'out':'in')}>{body}</div></div>;
   const lastDay=last?.day??st.today;
-  const day=(date:string)=><div className="bn-day"><span>{date===st.today?(hi?'आज':s.today):when(date,st.lang,st.today)}</span></div>;
+  const day=(date:string)=><div className="bn-day"><span>{date===st.today?(hi?hn('आज','Aaj'):s.today):when(date,st.lang,st.today)}</span></div>;
   const outgoing=(value:string,voice:boolean,id:string,time?:string,duration?:number,clip?:Blob)=>voice?<Note text={t(value)} out id={id} time={time} duration={duration} clip={clip}/>:bubble(<><p className="bn-text">{t(value)}</p><div className="bn-meta">{time}<CheckCheck className="bn-tick--read" size={16}/></div></>,true);
   return <div className="bn-root shell" onClick={onAppClick}>
     <header className="bn-header chat-header">
-      <button className="ba-who" {...holdName} onClick={()=>{if(press.current.long)press.current.long=false;else openPanel()}} aria-label={hi?'हिसाब':'Accounts'}><Avatar/><span className="bn-header__text"><span className="bn-header__name">{t(name)}</span><span className="bn-header__status">{busy?<Live/>:blocked?(hi?'ऑफ़लाइन':'offline'):(hi?'ऑनलाइन':'online')}</span></span></button>
-      <button aria-label={hi?'खोजें':'Search'} className="bn-iconbtn" onClick={openSearch}><Search/></button>
-      <button aria-label={hi?'कॉल करें':t(b.call)} className="bn-iconbtn" onClick={()=>{if(!focusMode){setCallStart(performance.now());misses.current=0;mute(false);setFocusMode(true)}minimize(false)}}><Phone/></button>
+      <button className="ba-who" {...holdName} onClick={()=>{if(press.current.long)press.current.long=false;else openPanel()}} aria-label={hi?hn('हिसाब','Hisaab'):'Accounts'}><Avatar/><span className="bn-header__text"><span className="bn-header__name">{t(name)}</span><span className="bn-header__status">{busy?<Live/>:blocked?(hi?hn('ऑफ़लाइन','offline'):'offline'):(hi?hn('ऑनलाइन','online'):'online')}</span></span></button>
+      <button aria-label={hi?hn('खोजें','Search'):'Search'} className="bn-iconbtn" onClick={openSearch}><Search/></button>
+      <button aria-label={hi?hn('कॉल करें','Call'):t(b.call)} className="bn-iconbtn" onClick={()=>{if(!focusMode){setCallStart(performance.now());misses.current=0;mute(false);setFocusMode(true)}minimize(false)}}><Phone/></button>
     </header>
     <div className="bn-wall chat-wall">
       {focusMode&&<button className="ba-hint" onClick={()=>minimize(false)}><Phone size={16}/> {name}, <Timer start={callStart}/></button>}
@@ -671,16 +673,16 @@ export function App() {
 
         <div ref={current}/>
       </div>
-      {listening&&<div className="bn-composer">{rec}<button className="bn-mic bn-mic--rec" disabled={transcribing} aria-label={hi?'भेजें':'Send'} onClick={stopListen}><Mic/></button></div>}
+      {listening&&<div className="bn-composer">{rec}<button className="bn-mic bn-mic--rec" disabled={transcribing} aria-label={hi?hn('भेजें','Send'):'Send'} onClick={stopListen}><Mic/></button></div>}
       <div className={'bn-composer'+(!listening&&(keyboard||text||live?.kind==='count')?'':' parked')}>
         <div className="bn-input"><button className="bn-iconbtn" aria-label={t(s.close)} onClick={()=>{field.current?.blur();stopCount();putText('');setKeyboard(false)}}><X/></button>{input}</div>
-        <button className="bn-mic" disabled={busy||blocked} onClick={()=>{stopCount();text.trim()||st.pending?submit(text,'typed'):startListen()}} aria-label={hi?'भेजें':'Send'}>{text.trim()||st.pending?<Send/>:<Mic/>}</button>
+        <button className="bn-mic" disabled={busy||blocked} onClick={()=>{stopCount();text.trim()||st.pending?submit(text,'typed'):startListen()}} aria-label={hi?hn('भेजें','Send'):'Send'}>{text.trim()||st.pending?<Send/>:<Mic/>}</button>
         {live?.kind==='count'&&<span className="count" ref={bar}/>}
       </div>
       {!listening&&!keyboard&&!text&&<div className="ba-dock">
-        <button className="ba-side" aria-label={hi?'कीबोर्ड':'Keyboard'} onClick={()=>{setKeyboard(true);field.current?.focus()}}><Keyboard/></button>
-        <button className="ba-bolo" disabled={busy||blocked} onClick={toggle}><Mic/>{hi?'बोलो':st.lang==='en'?'Speak':s.mic}</button>
-        {st.pending?<button className="ba-side" aria-label={hi?'भेजें':'Send'} onClick={()=>submit('','typed')}><Send/></button>:<button className="ba-side" aria-label={t(s.photo)} disabled={busy} onClick={()=>picker.current?.click()}><Camera/></button>}
+        <button className="ba-side" aria-label={hi?hn('कीबोर्ड','Keyboard'):'Keyboard'} onClick={()=>{setKeyboard(true);field.current?.focus()}}><Keyboard/></button>
+        <button className="ba-bolo" disabled={busy||blocked} onClick={toggle}><Mic/>{hi?hn('बोलो','Bolo'):st.lang==='en'?'Speak':s.mic}</button>
+        {st.pending?<button className="ba-side" aria-label={hi?hn('भेजें','Send'):'Send'} onClick={()=>submit('','typed')}><Send/></button>:<button className="ba-side" aria-label={t(s.photo)} disabled={busy} onClick={()=>picker.current?.click()}><Camera/></button>}
       </div>}
       <input hidden type="file" accept="image/*" ref={picker} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void addPhoto(f)}}/>
     </div>

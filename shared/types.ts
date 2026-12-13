@@ -1,7 +1,16 @@
 // The contract between browser and server. Both sides import from here.
 
-export type Lang = 'hi' | 'en' | 'mr' | 'gu' | 'pa' | 'ta' | 'te';
-export const LANGS: Lang[] = ['hi', 'en', 'mr', 'gu', 'pa', 'ta', 'te'];
+export type Lang = 'hl' | 'hi' | 'en' | 'mr' | 'gu' | 'pa' | 'ta' | 'te';
+export const LANGS: Lang[] = ['hl', 'hi', 'en', 'mr', 'gu', 'pa', 'ta', 'te'];
+/** The default. Hinglish: Hindi in Latin letters, English words welcome. 'hi' is shuddh Hindi in Devanagari. */
+export const DEFAULT_LANG: Lang = 'hl';
+/** A language with its own word tables. Hinglish shares Hindi's tables, shown in Latin letters on screen. */
+export type BaseLang = Exclude<Lang, 'hl'>;
+export const baseLang = (lang: Lang): BaseLang => (lang === 'hl' ? 'hi' : lang);
+/** A table written for the seven base languages, with Hinglish reading Hindi's entry. */
+export function withHl<T>(table: Record<BaseLang, T>): Record<Lang, T> {
+  return { hl: table.hi, ...table };
+}
 
 export type Profile = {
   name: string;

@@ -1,6 +1,7 @@
 // Tailoring measurements (naap): which ones a garment needs, so an order that gives all but one or two
 // is held while only the missing ones are asked. Code decides what is missing, never the model.
 import type { Lang, State } from './types.js';
+import { withHl } from './types.js';
 
 type Part = 'chest' | 'waist' | 'hip' | 'shoulder' | 'length' | 'sleeve' | 'neck';
 
@@ -16,7 +17,7 @@ const ALIASES: Record<Part, string[]> = {
 };
 
 /** What to call a measurement when asking for it. */
-export const NAAP_NAMES: Record<Lang, Record<Part, string>> = {
+export const NAAP_NAMES: Record<Lang, Record<Part, string>> = withHl({
   hi: { chest: 'सीना', waist: 'कमर', hip: 'हिप', shoulder: 'कंधा', length: 'लंबाई', sleeve: 'बाज़ू', neck: 'गला' },
   en: { chest: 'chest', waist: 'waist', hip: 'hip', shoulder: 'shoulder', length: 'length', sleeve: 'sleeve', neck: 'neck' },
   mr: { chest: 'छाती', waist: 'कंबर', hip: 'हिप', shoulder: 'खांदा', length: 'लांबी', sleeve: 'बाही', neck: 'गळा' },
@@ -24,7 +25,7 @@ export const NAAP_NAMES: Record<Lang, Record<Part, string>> = {
   pa: { chest: 'ਛਾਤੀ', waist: 'ਕਮਰ', hip: 'ਹਿਪ', shoulder: 'ਮੋਢਾ', length: 'ਲੰਬਾਈ', sleeve: 'ਬਾਂਹ', neck: 'ਗਲਾ' },
   ta: { chest: 'மார்பு', waist: 'இடுப்பு', hip: 'இடை', shoulder: 'தோள்', length: 'நீளம்', sleeve: 'கை', neck: 'கழுத்து' },
   te: { chest: 'ఛాతీ', waist: 'నడుము', hip: 'తుంటి', shoulder: 'భుజం', length: 'పొడవు', sleeve: 'చేయి', neck: 'మెడ' },
-};
+});
 
 const GARMENTS: { words: RegExp; parts: Part[] }[] = [
   { words: /suit|salwar|kurt[ai]|kameez|सूट|सलवार|कुर्त|कुरत|कमीज़?|ਸੂਟ|ਕੁੜਤ|સૂટ|કુર્ત|சூட்|சுடிதார்|సూట్|కుర్తా/iu, parts: ['chest', 'waist', 'hip', 'shoulder', 'length', 'sleeve', 'neck'] },

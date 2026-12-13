@@ -1,6 +1,6 @@
 # Guide for agents and reviewers reading this repository
 
-Saathi is a voice-first business assistant for women in India who earn from a skill at home. Live at https://saathi-iota-ten.vercel.app. Start with `README.md`, then `docs/ARCHITECTURE.md`.
+Boni is a voice-first business assistant for women in India who earn from a skill at home. Live at https://saathi-iota-ten.vercel.app (the original link, kept after the rename from Saathi; the Vercel project is `boni`). Start with `README.md`, then `docs/ARCHITECTURE.md`.
 
 ## Where things are
 

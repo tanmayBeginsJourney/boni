@@ -1,10 +1,10 @@
-# Saathi | Finals engineering plan
+# Boni | Finals engineering plan
 
 **Goal: a demo-quality responsive web app.** Iterate in Vite, rehearse on the recording browser, and choose the recording aspect ratio after testing the actual capture. Keep the browser as the only required client. Native packaging, store review and a WhatsApp bot are outside the finals scope. Consider a local app only if time remains after a clean recorded run.
 
 Baseline cd03aba • 13 December 2026 • Product source: asha.pdf, 21 pages
 
-Keep Saathi as the product. Asha and Ravi are suggested contact names. Start with a home parlour owner on a shared Android phone. A successful first minute ends with her own rate written correctly, using her voice and no account. A successful week ends with her knowing which work is due and who still owes her. Treat all performance and pilot numbers below as targets until measured.
+Keep Boni as the product. Asha and Ravi are suggested contact names. Start with a home parlour owner on a shared Android phone. A successful first minute ends with her own rate written correctly, using her voice and no account. A successful week ends with her knowing which work is due and who still owes her. Treat all performance and pilot numbers below as targets until measured.
 
 ## Delivery checkpoint
 
@@ -87,4 +87,4 @@ Use fictional data. Start with `npm run typecheck`, `npm test`, then `npm run bu
 | Switch to call mode, interrupt playback, then leave the tab | Check no self-transcription or background capture. Confirm spoken consent works in the chosen language. |
 | Open practice and move to the next morning | At most two notices. Open the book and play a section. Exit practice and confirm the real ledger remains intact. |
 
-The demo keeps Saathi as the product name. Asha, Ravi or a custom contact name are optional. No native packaging, WAHA session, real billing, unpaid-user lockout, phone recovery or push notifications are in this web demo. Festival dates come from the owner. Shopping estimates rely on the saved cost sheet and do not infer physical quantities.
+The demo keeps Boni as the product name. Asha, Ravi or a custom contact name are optional. No native packaging, WAHA session, real billing, unpaid-user lockout, phone recovery or push notifications are in this web demo. Festival dates come from the owner. Shopping estimates rely on the saved cost sheet and do not infer physical quantities.

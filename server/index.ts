@@ -33,5 +33,5 @@ if (existsSync(`${dist}/index.html`)) {
 const port = Number(process.env.PORT) || 8080;
 serve({ fetch: root.fetch, port }, (info) => {
   const brain = hasKey() ? `claude (${process.env.SAATHI_MODEL?.trim() || DEFAULT_MODEL})` : 'demo (no key)';
-  console.log(`Saathi is listening on http://localhost:${info.port}  brain: ${brain}`);
+  console.log(`Boni is listening on http://localhost:${info.port}  brain: ${brain}`);
 });

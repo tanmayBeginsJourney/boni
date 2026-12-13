@@ -132,7 +132,7 @@ export function History({st,ctx,onClose,search,start}:{st:Store;ctx:Ctx;onClose(
               <span className="langs">
                 {LANGS.map((l) => (
                   <button type="button" className="pill" key={l} lang={l} aria-pressed={l === st.lang} onClick={() => setLang(l)}>
-                    {l==='hi'?'हिन्दी':STRINGS[l].name}
+                    {l==='hl'?'Hinglish':l==='hi'?'शुद्ध हिंदी':STRINGS[l].name}
                   </button>
                 ))}
               </span>

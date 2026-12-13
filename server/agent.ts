@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import type { Card, Chip, State, ToolName, TurnEvent, TurnRequest } from '../shared/types.js';
 import { BUSINESS, STRINGS } from '../shared/strings.js';
-import { LANGS } from '../shared/types.js';
+import { DEFAULT_LANG, LANGS } from '../shared/types.js';
 import { formatDay, formatTime, isIsoDay, weekdayKey } from '../shared/dates.js';
 import { balanceOf, insights, isCosted, monthTotals } from '../shared/select.js';
 import { profitAt } from '../shared/pricing.js';
@@ -120,7 +120,7 @@ export const turnRequestSchema = z.object({
   state: stateSchema,
   undoState: stateSchema.nullish().transform((s) => s ?? undefined),
   photo: photoSchema.nullish().transform(p => p ?? undefined),
-  lang: z.enum(LANGS as [string, ...string[]]).catch('hi') as unknown as z.ZodType<TurnRequest['lang']>,
+  lang: z.enum(LANGS as [string, ...string[]]).catch(DEFAULT_LANG) as unknown as z.ZodType<TurnRequest['lang']>,
   today: z.string().refine(isIsoDay),
   now: z
     .string()
@@ -236,8 +236,14 @@ const SCRIPTS: [Script, RegExp][] = [
   ['telu', /[ఀ-౿]/g],
   ['latin', /[a-z]/gi],
 ];
+// Her two Hindi choices. Hinglish is the default; Hindi means shuddh Hindi, and the pill decides, not the script of her words.
+export const HINGLISH =
+  'Hinglish: everyday spoken Hindi typed in Latin letters, with the English words people really use at home (order, advance, booking, payment, rate card), like "Ek jar ki laagat ₹30 hai, daam ₹40 rakhiye." Latin letters only. Never Devanagari, and never plain English, even when her words came in Devanagari or in English.';
+export const SHUDDH_HINDI =
+  'Shuddh Hindi in Devanagari script only. No English words and no Latin letters except saved names and ₹ amounts, even when her words came in Latin letters or in English: say आदेश or काम not ऑर्डर, अग्रिम not एडवांस, शेष or बकाया not बैलेंस, भुगतान not पेमेंट, ग्राहक not कस्टमर, मूल्य सूची not रेट कार्ड, लाभ not प्रॉफ़िट, विज्ञापन not पोस्टर, समय तय not बुकिंग, धन्यवाद not थैंक्यू. Keep it warm and spoken, never office language. This overrides any Hindi example words given earlier.';
 const LANG_NAME: Record<TurnRequest['lang'], string> = {
-  hi: 'Hindi, in Devanagari script',
+  hl: HINGLISH,
+  hi: SHUDDH_HINDI,
   en: 'English',
   mr: 'Marathi, in Devanagari script',
   gu: 'Gujarati, in Gujarati script',
@@ -245,7 +251,7 @@ const LANG_NAME: Record<TurnRequest['lang'], string> = {
   ta: 'Tamil, in Tamil script',
   te: 'Telugu, in Telugu script',
 };
-const LANG_SCRIPT: Record<TurnRequest['lang'], Script> = { hi: 'deva', en: 'latin', mr: 'deva', gu: 'gujr', pa: 'guru', ta: 'taml', te: 'telu' };
+const LANG_SCRIPT: Record<TurnRequest['lang'], Script> = { hl: 'latin', hi: 'deva', en: 'latin', mr: 'deva', gu: 'gujr', pa: 'guru', ta: 'taml', te: 'telu' };
 const ROMAN_NAME: Partial<Record<TurnRequest['lang'], string>> = { mr: 'Marathi', gu: 'Gujarati', pa: 'Punjabi' };
 
 function scriptCounts(text: string): { best: Script | null; counts: Record<Script, number>; total: number } {
@@ -266,8 +272,20 @@ export function wrongScript(text: string, script: Script): boolean {
   return total >= 4 && counts[script] < total / 2;
 }
 
-/** The language and script to reply in, from her latest words alone; the pill only breaks ties. */
+/**
+ * The language and script to reply in. Hinglish and Hindi are fixed by her choice: speech-to-text may
+ * hand back either script for the same words. For the other languages her latest words decide and
+ * the pill only breaks ties.
+ */
 export function replyLanguage(text: string, lang: TurnRequest['lang']): { label: string; script: Script } {
+  const { best } = scriptCounts(text);
+  const otherScript = best === 'gujr' || best === 'guru' || best === 'taml' || best === 'telu';
+  if ((lang === 'hl' || lang === 'hi') && !otherScript) return { label: LANG_NAME[lang], script: LANG_SCRIPT[lang] };
+  return wordsLanguage(text, lang);
+}
+
+/** The language her words themselves are in; `lang` only breaks ties. Hinglish ties go to Hindi in Latin letters. */
+export function wordsLanguage(text: string, lang: TurnRequest['lang']): { label: string; script: Script } {
   const { best } = scriptCounts(text);
   switch (best) {
     case 'gujr':
@@ -434,24 +452,32 @@ export function splitPayments(text: string): { amount: number; method: 'cash' | 
   return out;
 }
 
-function missedPayment(req: TurnRequest, ctx: Ctx): { state: State; card: Card; calls: ToolCall[] } | null {
+const NET = new Set(['record_payment', 'add_order', 'set_price']);
+
+function missedWrite(req: TurnRequest, ctx: Ctx): { state: State; card?: Card; tool: ToolName; calls: ToolCall[]; ask?: string } | null {
   let p: ReturnType<typeof plan>;
   try { p = plan(req); } catch { return null; }
-  if (p.kind !== 'tool' || p.tool !== 'record_payment') return null;
+  if (p.kind !== 'tool' || !NET.has(p.tool)) return null;
+  const tool = p.tool as ToolName;
   const base = p.input as Record<string, unknown>;
-  const parts = splitPayments(req.text);
+  const parts = tool === 'record_payment' ? splitPayments(req.text) : [];
   const inputs = parts.length >= 2 ? parts.map(x => ({ ...base, amount: x.amount, method: x.method })) : [base];
   let state = req.state;
   let card: Card | undefined;
   const calls: ToolCall[] = [];
   for (const input of inputs) {
-    const out = runTool('record_payment', state, input, ctx);
-    if (out.result.error !== undefined || out.ask) return null;
+    const out = runTool(tool, state, input, ctx);
+    if (out.result.error !== undefined || out.ask) {
+      // A clash or a missing detail: ask it, and hold this call for her answer.
+      const question = out.ask?.question ?? out.errorLine;
+      if (!question || calls.length) return null;
+      return { state: req.state, tool, ask: question, calls: [{ name: tool, input, result: out.result.error !== undefined ? out.result : { error: 'asked: ' + question } }] };
+    }
     state = out.state;
-    calls.push({ name: 'record_payment', input, result: out.result });
+    calls.push({ name: tool, input, result: out.result });
     card = out.card ?? card;
   }
-  return card && state !== req.state ? { state, card, calls } : null;
+  return card && state !== req.state ? { state, card, tool, calls } : null;
 }
 
 /** Her short answer completes the change held by the last reply. Null when it does not, and the model takes the turn. */
@@ -500,7 +526,8 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState, activity: req.activity };
   const model = opts.model || process.env.SAATHI_MODEL?.trim() || DEFAULT_MODEL;
   const block = stateBlock(req.state, ctx);
-  const history = priorHistory(req);
+  // Only the reply just before her message keeps its held note; older ones were answered or dropped.
+  const history = priorHistory(req).map((m, k, all) => k < all.length - 1 && m.role === 'assistant' ? { ...m, text: m.text.replace(/\n?<held>[\s\S]*?<\/held>/g, '') } : m);
   while (history.length && history[0].role !== 'user') history.shift();
 
   const detected = replyLanguage(req.text, req.lang);
@@ -619,7 +646,7 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
             messages.push({
               role: 'user',
               content: notes
-                ? `That contained notes to yourself, which she would hear read aloud. Write only the words Saathi says to her about what she asked: no apology, no mention of this correction, nothing else. ${replyTag}`
+                ? `That contained notes to yourself, which she would hear read aloud. Write only the words you say to her about what she asked: no apology, no mention of this correction, nothing else. ${replyTag}`
                 : `Say exactly that again in this language and script, changing nothing else. ${replyTag}`,
             });
             continue;
@@ -706,16 +733,19 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     try {
       const p = plan(req);
       // Only a short, plain request to see something; a longer sentence that merely mentions the week or the account is talk.
-      if (p.kind === 'tool' && p.tool === 'show' && !req.photo && req.text.trim().split(/\s+/).length <= 7) {
+      // Reading a customer's saved details ("मीना जी का नाप दिखाओ") is read-only too, and its card says it better than the model did.
+      const recall = p.kind === 'tool' && p.tool === 'customer_details' && !(p.input as { fields?: unknown }).fields;
+      if (p.kind === 'tool' && (p.tool === 'show' || recall) && !req.photo && req.text.trim().split(/\s+/).length <= 7) {
         serverShow = true;
-        emit({ type: 'doing', tool: 'show' });
-        const out = runTool('show', state, p.input, ctx);
-        calls.push({ name: 'show', input: p.input, result: out.result });
+        emit({ type: 'doing', tool: p.tool });
+        const out = runTool(p.tool, state, p.input, ctx);
+        calls.push({ name: p.tool, input: p.input, result: out.result });
         facts.push(JSON.stringify(out.result));
-        if (out.card) {
+        if (out.card && out.result.error === undefined) {
           lastCard = out.card;
           lastChips = out.chips ?? [];
-          emit({ type: 'card', card: out.card, tool: 'show' });
+          cards.push({ type: 'card', card: out.card, tool: p.tool });
+          if (recall) say = fallbackLine(out.card, req.lang, { today: req.today, seed: req.text });
         }
       }
     } catch {
@@ -795,17 +825,27 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     guardReplaced = true;
     say = fallback();
   }
-  // Money she says she received is never just acknowledged: when the model wrote nothing and the rule
-  // parser reads a payment, record it (each part of a split payment with its own method).
-  if (state === req.state && !asked && !req.photo) {
-    const paid = missedPayment(req, ctx);
-    if (paid) {
-      state = paid.state;
-      calls.push(...paid.calls);
+  // A booking, payment or price she states is never just acknowledged: when the model wrote nothing and the
+  // rule parser reads one of those, it runs (each part of a split payment with its own method). A clash or a
+  // missing detail it finds is asked, and held for her answer, exactly as on the model's path.
+  if (state === req.state && !asked && !req.photo && !calls.some(c => !READ_ONLY.has(c.name))) {
+    const missed = missedWrite(req, ctx);
+    if (missed?.ask) {
+      say = missed.ask;
+      asked = { question: missed.ask, options: [] };
+      calls.push(...missed.calls);
+      chips = [];
       cards.length = 0;
-      cards.push({ type: 'card', card: paid.card, tool: 'record_payment' });
-      say = fallbackLine(paid.card, req.lang, { today: req.today, seed: req.text });
-      console.warn('[saathi] payment recorded by the rule parser');
+      guardReplaced = true;
+      console.warn('[saathi] the rule parser asked what the model skipped');
+    } else if (missed) {
+      state = missed.state;
+      calls.push(...missed.calls);
+      cards.length = 0;
+      cards.push({ type: 'card', card: missed.card!, tool: missed.tool });
+      say = fallbackLine(missed.card!, req.lang, { today: req.today, seed: req.text });
+      guardReplaced = true;
+      console.warn(`[saathi] ${missed.tool} done by the rule parser`);
     }
   }
   // A garment order with all but one or two measurements is held, and only those are asked for.
@@ -820,7 +860,7 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   }
   say = tidy(say, want.script);
   const wrote = state !== req.state;
-  if (!wrote && !asked && /(?:^(?:saved|recorded|booked|updated|logged)[.! ]*$|\b(?:i(?:'ve| have)? (?:saved|recorded|added|logged|booked|updated)|saved it|booking confirmed|likh liya|darj kar diya|save kar diya)\b|लिख लिया|दर्ज कर दिया|सेव कर दिया|नोंद केली|નોંધી લીધું|ਲਿਖ ਲਿਆ|சேமித்தேன்|నమోదు చేశాను)/iu.test(say)) {
+  if (!wrote && !asked && /(?:^(?:saved|recorded|booked|updated|logged)[.! ]*$|\b(?:i(?:'ve| have)? (?:saved|recorded|added|logged|booked|updated)|saved it|booking confirmed|likh liya|likh li|likh diya|likh di|likh liye|darj kar diya|save kar diya|save kar di|book kar di|book ho gayi)\b|लिख लिया|दर्ज कर दिया|सेव कर दिया|नोंद केली|નોંધી લીધું|ਲਿਖ ਲਿਆ|சேமித்தேன்|నమోదు చేశాను)/iu.test(say)) {
     guardReplaced=true;
     say=fallback();
   }

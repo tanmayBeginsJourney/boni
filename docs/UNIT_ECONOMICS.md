@@ -76,8 +76,8 @@ Each job adds about ₹1.4 (optimistic) to ₹2.5 (conservative). The general tu
 | 15–20 | ₹70 | ₹36–43 (52–62%) | ₹0.1–13 |
 | 21 and above | ₹3.50 a job, rounded up (30 jobs = ₹105) | 52–55% | ₹1.5 and up |
 
-The first 28 days stay free, as they are today. At 14 jobs a week those four weeks cost Saathi about ₹100 (optimistic) to ₹215 (conservative). That is the cost of acquiring a user, and the paid weeks earn it back.
+The first 28 days stay free, as they are today. At 14 jobs a week those four weeks cost Boni about ₹100 (optimistic) to ₹215 (conservative). That is the cost of acquiring a user, and the paid weeks earn it back.
 
 **Affordability.** Fourteen jars of achaar at ₹400 bring in ₹5,600 a week, so ₹55 is **1.0%** of what she takes in (₹40 would be 0.7%). Thirty jobs at ₹400 bring in ₹12,000, and ₹105 is 0.9%. One ₹400 job and a ₹25 fee is the steepest share, at 6%. That weekly base is the cost of her daily general turns, which she incurs even when she books nothing.
 
-**Notes.** At about ₹55 a week (₹2,860 a year), Saathi crosses the ₹20 lakh GST registration threshold at roughly 700 paying users. After that, 18% GST comes out of the fee, or is added on top of it. Collecting the fee through a direct UPI QR costs nothing; collecting it through a gateway costs the 2.36% already shown in the conservative column.
+**Notes.** At about ₹55 a week (₹2,860 a year), Boni crosses the ₹20 lakh GST registration threshold at roughly 700 paying users. After that, 18% GST comes out of the fee, or is added on top of it. Collecting the fee through a direct UPI QR costs nothing; collecting it through a gateway costs the 2.36% already shown in the conservative column.

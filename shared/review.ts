@@ -1,4 +1,5 @@
 import { formatDay, formatTime } from './dates.js';
+import { baseLang } from './types.js';
 import { PERSONAL, BUSINESS, READBACK, SAY, SPOKEN, fill, methodLabel, money, REVIEW, STRINGS } from './strings.js';
 import { listOf, profileSentence } from './lines.js';
 import type { Lang, State } from './types.js';
@@ -39,7 +40,7 @@ export function readback(before: State, after: State, lang: Lang): string {
   const told = new Set<string>(); // ledger entries already said inside another sentence
   for (const plan of after.plans ?? []) {
     if (canonical(plan) === canonical(before.plans?.find(p => p.id === plan.id))) continue;
-    const days = plan.days.map(d => new Intl.DateTimeFormat(lang, { weekday:'short',timeZone:'UTC' }).format(new Date(Date.UTC(2026,0,4+d))));
+    const days = plan.days.map(d => new Intl.DateTimeFormat(baseLang(lang), { weekday:'short',timeZone:'UTC' }).format(new Date(Date.UTC(2026,0,4+d))));
     rows.push([fill(say.plan, { who: plan.customer, item: plan.item, fee: '₹' + plan.fee, day: formatDay(plan.start,lang) }), days.join(' '), plan.time,
       plan.time && fill(s.hours,{n:plan.hours ?? 1}), ...plan.pauses.map(p => b.pause+' '+p.from+' '+b.until+' '+p.until), plan.end && s.status.cancelled+' '+plan.end].filter(Boolean).join(', '));
   }
@@ -134,5 +135,5 @@ export function readback(before: State, after: State, lang: Lang): string {
 /** "शाम 5 बजे" rather than "शाम 5:00" when it is on the hour, in Hindi; the usual clock otherwise. */
 function spokenTime(time: string, lang: Lang): string {
   const t = formatTime(time, lang);
-  return lang === 'hi' && time.endsWith(':00') ? t.replace(/(\d{1,2}):00/, '$1 बजे') : t;
+  return (lang === 'hi' || lang === 'hl') && time.endsWith(':00') ? t.replace(/(\d{1,2}):00/, '$1 बजे') : t;
 }

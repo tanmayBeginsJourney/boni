@@ -71,3 +71,12 @@ describe('the weekly bill', () => {
     expect(bill?.text).toContain('14');
   });
 });
+
+describe('day words as speech-to-text and Hinglish typing spell them', () => {
+  it('reads Ravivaar and Shanivaar', async () => {
+    const { dayWord } = await import('../server/brain.js');
+    expect(dayWord('Ravivaar subah 11 baje')).toBe('sun');
+    expect(dayWord('shanivaar shaam')).toBe('sat');
+    expect(dayWord('रविवार सुबह')).toBe('sun');
+  });
+});

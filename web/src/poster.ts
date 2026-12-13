@@ -11,6 +11,7 @@ const RADIUS = 44;
 const token=(name:string)=>typeof document==='undefined'?'':getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
 const BG=token('surface'), TEXT=token('text'), MUTED=token('text-muted'), LINE=token('line');
 const SCRIPT: Record<Lang, string> = {
+  hl: 'Anek Devanagari',
   hi: 'Anek Devanagari',
   mr: 'Anek Devanagari',
   en: 'Anek Latin',
@@ -131,11 +132,14 @@ async function drawFrame(ctx: Ctx, x: number, y: number, w: number, h: number, p
     const scale = Math.max(w / sw, h / sh);
     ctx.drawImage(source, x + (w - sw * scale) / 2, y + (h - sh * scale) / 2, sw * scale, sh * scale);
   } else {
-    ctx.fillStyle = token('yellow-300');
+    // No photo, or one that will not decode: a filled panel, never an empty white slot.
+    ctx.fillStyle = token('yellow-300') || '#f6d64a';
     ctx.fillRect(x, y, w, h);
-    const avatar=await loadImage('/assets/logos/boni-avatar.svg');
-    const side=Math.min(w,h)*0.56;
-    ctx.drawImage(avatar,x+(w-side)/2,y+(h-side)/2,side,side);
+    try {
+      const avatar=await loadImage('/assets/logos/boni-avatar.svg');
+      const side=Math.min(w,h)*0.56;
+      ctx.drawImage(avatar,x+(w-side)/2,y+(h-side)/2,side,side);
+    } catch { /* the filled panel stands on its own */ }
   }
   ctx.restore();
 }
@@ -192,9 +196,11 @@ async function drawSignature(ctx: Ctx, lang: Lang, profile: Profile, extra = '')
   ctx.fillStyle = MUTED;
   const line = fit(ctx, lang, who, 400, W - PAD * 2 - MARK - 40, 38, 28);
   ctx.fillText(line.lines[0] ?? '', PAD, BOTTOM - 8);
-  const mark=await loadImage('/assets/logos/boni-mark-ink.svg');
-  const width=MARK*mark.naturalWidth/mark.naturalHeight;
-  ctx.drawImage(mark,W-PAD-width,BOTTOM-MARK,width,MARK);
+  try {
+    const mark=await loadImage('/assets/logos/boni-mark-ink.svg');
+    const width=MARK*mark.naturalWidth/mark.naturalHeight;
+    ctx.drawImage(mark,W-PAD-width,BOTTOM-MARK,width,MARK);
+  } catch { /* a poster without the mark is still a poster */ }
 }
 
 async function drawProduct(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, lang: Lang, photo?: Blob | null) {
@@ -273,10 +279,12 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
   const items: Item[] = (card.items ?? []).slice(0, 9);
   const listTop = y + 28;
   const listBottom = BOTTOM - MARK - 40 - (hasQr ? QR + 84 : 0) - (card.lines.length ? 60 : 0);
-  const rowH = Math.min(104, (listBottom - listTop) / Math.max(items.length, 1));
-  const size = Math.max(30, Math.min(48, rowH * 0.5));
+  // A short list gets bigger rows and sits in the middle of the space, so the card never ends in a white gap.
+  const rowH = Math.min(150, (listBottom - listTop) / Math.max(items.length, 1));
+  const size = Math.max(30, Math.min(60, rowH * 0.46));
+  const lead = Math.max(0, (listBottom - listTop - rowH * items.length) / 2);
   items.forEach((it, i) => {
-    const base = listTop + rowH * i + rowH * 0.66;
+    const base = listTop + lead + rowH * i + rowH * 0.66;
     ctx.textAlign = 'right';
     ctx.font = font(lang, size, 500);
     const price = rupees(it.price);
@@ -305,6 +313,25 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
 
   if (hasQr) drawQr(ctx, lang, profile, W - PAD - QR, BOTTOM - MARK - 28 - 72 - QR);
   await drawSignature(ctx, lang, profile, card.lineEn ?? '');
+}
+
+type Said = { role: 'user' | 'assistant'; image?: Blob };
+
+/**
+ * The photo for a product poster made this turn: the one attached to this turn, else the latest one she
+ * attached in her last `turns` messages, so "photo" then "make a poster" puts her photo on it.
+ * Returns the card with photoMode set to original when her photo is used and nothing else was asked.
+ */
+export function posterPhoto<C extends CardOf<'poster'>>(card: C, attachment: Blob | undefined, thread: readonly Said[], turns = 4): { card: C; photo?: Blob } {
+  if (card.variant !== 'product' || card.photoMode === 'generate') return { card };
+  let photo = attachment;
+  for (let i = thread.length - 1, seen = 0; !photo && i >= 0 && seen < turns; i--) {
+    if (thread[i].role !== 'user') continue;
+    seen++;
+    photo = thread[i].image;
+  }
+  if (!photo) return { card };
+  return { card: card.photoMode ? card : { ...card, photoMode: 'original' }, photo };
 }
 
 /** Draws the 1080x1350 poster and resolves with a PNG blob. */

@@ -3,6 +3,7 @@ import { PERSONAL, fill } from '../../shared/strings.js';
 import type { Lang } from '../../shared/types.js';
 
 const BCP: Record<Lang, string> = {
+  hl: 'hi-IN',
   hi: 'hi-IN',
   en: 'en-IN',
   mr: 'mr-IN',
@@ -37,7 +38,7 @@ export function scriptOf(text: string): Script | null {
 export function followLang(text: string, current: Lang): Lang {
   const script = scriptOf(text);
   if (script === null || script === 'latin') return current;
-  if (script === 'deva') return current === 'mr' ? 'mr' : 'hi';
+  if (script === 'deva') return current === 'mr' || current === 'hi' ? current : 'hl';
   return script;
 }
 

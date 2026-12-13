@@ -1,6 +1,7 @@
 // Ready-made shops: a parlour, a tailor and an achaar maker. Dates are relative to the day it loads. Names, items
 // and units come in the app's language, so an English or Tamil screen never shows Hindi shop data; amounts are identical.
 import type { Lang, Order, Entry, State } from './types.js';
+import { DEFAULT_LANG, withHl } from './types.js';
 import { addDays, resolveDay, weekdayOf } from './dates.js';
 import { NAAP_NAMES } from './naap.js';
 
@@ -44,7 +45,7 @@ type RekhaWords = {
 };
 
 // शर्मा आंटी / Sharma aunty is deliberately not a customer here: her order is added by voice.
-const SUNITA: Record<Lang, SunitaWords> = {
+const SUNITA: Record<Lang, SunitaWords> = withHl({
   hi: { name: 'सुनीता', town: 'करनाल', item: 'आम का अचार', unit: 'जार', lines: ['आम', 'तेल', 'मसाला', 'जार'], customers: ['मीना', 'गुप्ता जी', 'वर्मा जी'],
     regulars: ['रानी जी', 'सरोज जी', 'कमला जी', 'उषा जी', 'बबीता', 'जसलीन जी'], others: ['नींबू का अचार', 'हरी मिर्च का अचार'] },
   en: { name: 'Sunita', town: 'Karnal', item: 'Mango pickle', unit: 'jar', lines: ['Mango', 'Oil', 'Spices', 'Jars'], customers: ['Meena', 'Gupta ji', 'Verma ji'],
@@ -59,9 +60,9 @@ const SUNITA: Record<Lang, SunitaWords> = {
     regulars: ['ராணி அக்கா', 'சரோஜ் அக்கா', 'கமலா அக்கா', 'உஷா அக்கா', 'பபிதா', 'ஜஸ்லீன் அக்கா'], others: ['எலுமிச்சை ஊறுகாய்', 'பச்சை மிளகாய் ஊறுகாய்'] },
   te: { name: 'సునీత', town: 'కర్నాల్', item: 'మామిడి ఊరగాయ', unit: 'జార్', lines: ['మామిడి', 'నూనె', 'మసాలా', 'జార్లు'], customers: ['మీనా', 'గుప్తా గారు', 'వర్మా గారు'],
     regulars: ['రాణి గారు', 'సరోజ గారు', 'కమల గారు', 'ఉష గారు', 'బబిత', 'జస్లీన్ గారు'], others: ['నిమ్మకాయ ఊరగాయ', 'పచ్చిమిర్చి ఊరగాయ'] },
-};
+});
 
-const RITA: Record<Lang, RitaWords> = {
+const RITA: Record<Lang, RitaWords> = withHl({
   hi: { name: 'रीता', town: 'पानीपत', work: 'ब्यूटी पार्लर', items: ['थ्रेडिंग', 'आइब्रो', 'फेशियल', 'दुल्हन मेहंदी'], makeup: 'दुल्हन मेकअप', customer: 'कविता जी',
     clients: ['सीमा जी', 'अंजलि', 'प्रिया जी', 'रजनी जी', 'नीतू', 'सपना जी'] },
   en: { name: 'Rita', town: 'Panipat', work: 'Beauty parlour', items: ['Threading', 'Eyebrows', 'Facial', 'Bridal mehndi'], makeup: 'Bridal makeup', customer: 'Kavita ji',
@@ -76,9 +77,9 @@ const RITA: Record<Lang, RitaWords> = {
     clients: ['சீமா அக்கா', 'அஞ்சலி', 'பிரியா அக்கா', 'ரஜனி அக்கா', 'நீத்து', 'சப்னா அக்கா'] },
   te: { name: 'రీటా', town: 'పానిపట్', work: 'బ్యూటీ పార్లర్', items: ['థ్రెడింగ్', 'ఐబ్రోస్', 'ఫేషియల్', 'పెళ్లికూతురు మెహందీ'], makeup: 'పెళ్లికూతురు మేకప్', customer: 'కవిత గారు',
     clients: ['సీమ గారు', 'అంజలి', 'ప్రియ గారు', 'రజని గారు', 'నీతు', 'సప్న గారు'] },
-};
+});
 
-const REKHA: Record<Lang, RekhaWords> = {
+const REKHA: Record<Lang, RekhaWords> = withHl({
   hi: { name: 'रेखा', town: 'रोहतक', work: 'लेडीज़ सिलाई', items: ['सूट', 'ब्लाउज़', 'कुर्ती', 'सलवार'], customers: ['शर्मा जी', 'गुप्ता जी'], past: ['वर्मा आंटी', 'कोमल', 'बत्रा जी', 'सुमन जी'] },
   en: { name: 'Rekha', town: 'Rohtak', work: 'Tailoring', items: ['Suit', 'Blouse', 'Kurti', 'Salwar'], customers: ['Sharma ji', 'Gupta ji'], past: ['Verma aunty', 'Komal', 'Batra ji', 'Suman ji'] },
   mr: { name: 'रेखा', town: 'रोहतक', work: 'शिलाई काम', items: ['सूट', 'ब्लाउज', 'कुर्ती', 'सलवार'], customers: ['शर्मा जी', 'गुप्ता जी'], past: ['वर्मा काकू', 'कोमल', 'बत्रा जी', 'सुमन ताई'] },
@@ -86,7 +87,7 @@ const REKHA: Record<Lang, RekhaWords> = {
   pa: { name: 'ਰੇਖਾ', town: 'ਰੋਹਤਕ', work: 'ਸਿਲਾਈ', items: ['ਸੂਟ', 'ਬਲਾਊਜ਼', 'ਕੁੜਤੀ', 'ਸਲਵਾਰ'], customers: ['ਸ਼ਰਮਾ ਜੀ', 'ਗੁਪਤਾ ਜੀ'], past: ['ਵਰਮਾ ਆਂਟੀ', 'ਕੋਮਲ', 'ਬੱਤਰਾ ਜੀ', 'ਸੁਮਨ ਜੀ'] },
   ta: { name: 'ரேகா', town: 'ரோதக்', work: 'தையல்', items: ['சூட்', 'ப்ளவுஸ்', 'குர்தி', 'சல்வார்'], customers: ['ஷர்மா ஜி', 'குப்தா ஜி'], past: ['வர்மா ஆன்ட்டி', 'கோமல்', 'பத்ரா ஜி', 'சுமன் அக்கா'] },
   te: { name: 'రేఖ', town: 'రోహ్తక్', work: 'టైలరింగ్', items: ['సూట్', 'బ్లౌజ్', 'కుర్తీ', 'సల్వార్'], customers: ['శర్మ గారు', 'గుప్తా గారు'], past: ['వర్మ ఆంటీ', 'కోమల్', 'బత్రా గారు', 'సుమన్ గారు'] },
-};
+});
 
 type Method = 'cash' | 'upi';
 
@@ -101,7 +102,7 @@ function paidJob(id: number, customer: string, item: string, qty: number, create
 }
 
 /** One of the ready-made shops. `lang` picks the script of its names, items and units; Hindi when omitted. */
-export function seedShop(which: ShopKey, today: string, lang: Lang = 'hi'): State {
+export function seedShop(which: ShopKey, today: string, lang: Lang = DEFAULT_LANG): State {
   if (which === 'rita') {
     // Kavita ji's bridal makeup was last week and is still unpaid. Pooja, Neha and Meena are added by voice, never here.
     // Earlier clients are all from before this month, so this month's takings are only what happens from now on.
@@ -213,7 +214,7 @@ export function seedShop(which: ShopKey, today: string, lang: Lang = 'hi'): Stat
 }
 
 /** A busier achaar book (a costed item, three open orders, a batch cost), kept as a fixture for tests and evals. */
-export function pickleBook(today: string, lang: Lang = 'hi'): State {
+export function pickleBook(today: string, lang: Lang = DEFAULT_LANG): State {
   const w = SUNITA[lang] ?? SUNITA.hi;
   const saturday = resolveDay('sat', today) ?? addDays(today, 5);
   // Three days ago, but never before the 1st, so this month's figures always include the batch.

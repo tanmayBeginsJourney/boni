@@ -1128,12 +1128,16 @@ const show = def({
 const makePoster = def({
   name: 'make_poster',
   description:
-    'Make a poster she can send on WhatsApp. Call it straight away for "पोस्टर बनाओ"; never ask which poster. For one product pass item, or leave item out to use her only item or the one she priced last. For a list of her services and prices pass rate_card true; a shop that sells services gets the rate card when no item is named. Write the title and two short selling lines in her language, and one short line in English. Do not put prices in the lines; the poster shows the price from her price list.',
+    'Make a poster she can send on WhatsApp. Call it straight away for "पोस्टर बनाओ"; never ask which poster. For one product or service pass item, or leave item out to use her only item or the one she priced last. A poster for one thing she showed in a photo, or an offer or sale on one thing, is a product poster: pass item, never rate_card. If that item is not in her price list, pass price as she said it. For an offer pass offer (its name in her language) and discount or discount_percent as she said them; the tool works out the offer price, so never work it out yourself. Only for a list of all her services and prices pass rate_card true; a shop that sells services gets the rate card when no item is named. If she sent a photo earlier in this chat the app puts it on the poster: use photo_mode original. Write the title and two short selling lines in her language, and one short line in English. Do not put prices in the lines; the poster shows the price and the offer itself.',
   schema: z.object({
-    item: z.string().optional().describe('Item name from state, for a product poster'),
-    rate_card: z.boolean().optional().describe('true for a poster listing all her services and prices'),
+    item: z.string().optional().describe('Item or service name, from state or as she said it, for a product poster'),
+    price: z.number().optional().describe('Regular price in rupees as she said it, when the item is not in her price list or she named a different price for this poster'),
+    offer: z.string().optional().describe('Short name of the offer in her language, such as दिवाली सेल'),
+    discount: z.number().optional().describe('Rupees off, as she said it (₹50 off is 50)'),
+    discount_percent: z.number().optional().describe('Percent off, as she said it (20% off is 20)'),
+    rate_card: z.boolean().optional().describe('true only for a poster listing all her services and prices, never for one item or an offer on one item'),
     monthly: z.boolean().optional().describe('Plan poster showing active monthly services with rates only, no customer details.'),
-    photo_mode: z.enum(['original','enhance','generate']).optional().describe('Use original for her product photo, enhance ONLY if she explicitly asks to improve her product photo, generate when no product photo or when the attachment is a document.'),
+    photo_mode: z.enum(['original','enhance','generate']).optional().describe('Use original for her photo, including one she sent earlier in this chat; enhance ONLY if she explicitly asks to improve her photo; generate only when she never sent a photo of it or the attachment is a document.'),
     style: z.enum(['daylight', 'festive', 'studio']).optional().describe('Select festive for festivals, studio for a premium product shot, daylight otherwise.'),
     title: z.string().optional().describe('Big heading, usually the item name or her shop name'),
     lines: z.array(z.string()).max(2).optional().describe('Two short lines in her language, under 6 words each'),
@@ -1156,25 +1160,53 @@ const makePoster = def({
       const title=[state.profile?.name,BUSINESS[ctx.lang].repeat].filter(Boolean).join(', ');
       return {state,card:{kind:'poster',variant:'rate_card',title,lines:fill,items:[...rates.values()]},result:{made:'monthly',title,services:rates.size}};
     }
-    const wantsCard = input.rate_card || (!named && state.profile?.kind === 'service' && state.items.length > 1);
+    // An offer is worked out here, never by the model. Bad numbers leave the poster unmade.
+    const money = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n > 0;
+    if (input.price !== undefined && !money(input.price)) return fail(state, ctx, 'err_bad_input', 'The price must be a positive number of rupees.');
+    if (input.discount !== undefined && !money(input.discount)) return fail(state, ctx, 'err_bad_input', 'The discount must be a positive number of rupees.');
+    if (input.discount_percent !== undefined && !(money(input.discount_percent) && input.discount_percent < 100)) return fail(state, ctx, 'err_bad_input', 'The percent off must be between 1 and 99.');
+    if (input.discount !== undefined && input.discount_percent !== undefined) return fail(state, ctx, 'err_bad_input', 'Pass discount or discount_percent, not both.');
+    const offerName = input.offer?.trim() ?? '';
+    const offered = (price: number) =>
+      input.discount !== undefined ? rupees(price - input.discount) : input.discount_percent !== undefined ? rupees((price * (100 - input.discount_percent)) / 100) : price;
+    const cut = input.discount !== undefined ? `₹${rupees(input.discount)}` : input.discount_percent !== undefined ? `${rupees(input.discount_percent)}%` : '';
+    const hasOffer = !!cut || !!offerName;
+    const itemNamed = !!input.item?.trim();
+    // One named thing, or an offer on one thing, is a product poster even when rate_card was passed.
+    const wantsCard = !itemNamed && input.price === undefined && (input.rate_card || (!named && state.profile?.kind === 'service' && state.items.length > 1));
     if (wantsCard) {
       if (!state.items.length) return fail(state, ctx, 'err_no_item', 'Her rate card is empty. Ask for a service and its price first.', { item: input.item ?? '' });
+      if (state.items.some((i) => offered(i.price) <= 0)) return fail(state, ctx, 'err_bad_input', 'The discount is more than a price on her rate card.');
       const title = input.title?.trim() || state.profile?.name || state.profile?.work || '';
+      const items = cut ? state.items.map((i) => ({ ...i, price: offered(i.price) })) : state.items;
+      const cardLines = hasOffer ? [[offerName, cut && `−${cut}`].filter(Boolean).join(' '), ...fill].slice(0, 2) : fill;
       return {
         state,
-        card: { kind: 'poster', variant: 'rate_card', title, lines: fill, lineEn, items: state.items },
-        result: { made: 'rate_card', title, services: state.items.length },
+        card: { kind: 'poster', variant: 'rate_card', title, lines: cardLines, lineEn, items },
+        result: { made: 'rate_card', title, services: state.items.length, ...(cut ? { offer: offerName, discount: cut } : {}) },
       };
     }
-    const item = named ?? (input.item?.trim() ? null : lastPricedItem(state));
+    const base = named ?? (itemNamed ? null : lastPricedItem(state));
+    // A service or product she has not priced yet, shown in a photo or put on offer, uses the price she said.
+    const item: Item | null = base
+      ? { ...base, price: input.price ?? base.price }
+      : itemNamed && input.price !== undefined
+        ? { id: itemId(input.item!.trim()), name: input.item!.trim(), unit: '', price: input.price }
+        : null;
     if (!item) {
-      return fail(state, ctx, 'err_no_item', `"${input.item ?? ''}" is not in her price list. Work out its price first, or ask which item.`, { item: input.item ?? '' });
+      return fail(state, ctx, 'err_no_item', `"${input.item ?? ''}" is not in her price list. Ask her its price and call make_poster again with price, or ask which item.`, { item: input.item ?? '' });
     }
+    const regular = rupees(item.price);
+    const price = offered(regular);
+    if (price <= 0) return fail(state, ctx, 'err_bad_input', `The discount is more than the price ₹${regular}. Ask her the offer again.`);
+    // The offer line carries only her offer name and numbers, so it reads in every language.
+    const offerLine = hasOffer ? [offerName, price !== regular ? `₹${regular} − ${cut}` : ''].filter(Boolean).join(' · ') : '';
+    const cardLines = offerLine ? [offerLine, ...fill].slice(0, 2) : fill;
     const title = input.title?.trim() || item.name;
     return {
       state,
-        card: { kind: 'poster', variant: 'product', title, subject: item.name, photoMode:input.photo_mode, style: input.style, lines: fill, lineEn, price: item.price, unit: item.unit },
-      result: { made: 'product', title, item: item.name, price: item.price, unit: item.unit },
+      card: { kind: 'poster', variant: 'product', title, subject: item.name, photoMode:input.photo_mode, style: input.style, lines: cardLines, lineEn, price, unit: item.unit || undefined },
+      result: { made: 'product', title, item: item.name, price, unit: item.unit, ...(price !== regular ? { regular_price: regular, offer_price: price, offer: offerName } : {}) },
     };
   },
 });

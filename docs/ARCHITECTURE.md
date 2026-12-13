@@ -1,6 +1,6 @@
 # Architecture
 
-Saathi is one stateless Node service (Hono) and a React single-page app. This document covers how a turn runs, what each tool does, how replies are kept true, and why it is built this way.
+Boni is one stateless Node service (Hono) and a React single-page app. This document covers how a turn runs, what each tool does, how replies are kept true, and why it is built this way.
 
 ## A turn, start to finish
 

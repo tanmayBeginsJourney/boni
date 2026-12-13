@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TurnEvent } from '../shared/types.js';
 import { pickleBook, seedShop } from '../shared/seed.js';
-import { guardSay, numbersIn, parseTurnRequest, replyLanguage, runTurn, stateBlock, unknownNumbers, wrongScript } from '../server/agent.js';
+import { guardSay, numbersIn, parseTurnRequest, replyLanguage, runTurn, wordsLanguage, stateBlock, unknownNumbers, wrongScript } from '../server/agent.js';
 
 const TODAY = '2026-11-30';
 const facts = ['{"price":40,"cost_per_unit":30,"saved_per_unit":10,"per_hour":100}', 'आम 400, तेल 180'];
@@ -40,7 +40,16 @@ describe('the reply language', () => {
     expect(replyLanguage('गुप्ता जींनी २०० रुपये दिले', 'mr').label).toContain('Marathi');
     expect(replyLanguage('250', 'ta').script).toBe('taml');
   });
+  it('keeps Hinglish and shuddh Hindi whatever script her words arrive in', () => {
+    for (const text of ['aam 400, tel 180, 40 jar bane', 'आम 400, तेल 180, 40 जार बने', 'who still owes me money?']) {
+      expect(replyLanguage(text, 'hl')).toMatchObject({ script: 'latin', label: expect.stringContaining('Hinglish') });
+      expect(replyLanguage(text, 'hi')).toMatchObject({ script: 'deva', label: expect.stringContaining('Shuddh Hindi') });
+    }
+    expect(replyLanguage('Rekhaben ne kale 4 jar joiye chhe', 'hl').label).toContain('Hinglish');
+    expect(replyLanguage('ગુપ્તા જી કે વર્મા જી?', 'hl').script).toBe('gujr');
+  });
   it('tells English from an Indian language typed in Latin letters', () => {
+    const replyLanguage = wordsLanguage;
     expect(replyLanguage('who still owes me money?', 'hi').label).toBe('English');
     expect(replyLanguage('Mrs Verma wants 5 jars by Friday', 'hi').label).toBe('English');
     expect(replyLanguage("Today's work", 'en').label).toBe('English');

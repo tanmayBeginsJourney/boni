@@ -1,8 +1,8 @@
-# साथी Saathi
+# Boni
 
-**A business partner she talks to.** Saathi is a voice-first assistant for women in India who earn from a skill at home: pickles, tiffin, baking, tailoring, mehndi, parlour work. She says what she spent, who ordered and who paid, in her own language. Saathi works out the price, writes the order, keeps the month's account, makes a poster for WhatsApp, and says the answer back.
+**A business partner she talks to.** Boni is a voice-first assistant for women in India who earn from a skill at home: pickles, tiffin, baking, tailoring, mehndi, parlour work. She says what she spent, who ordered and who paid, in her own language. Boni works out the price, writes the order, keeps the month's account, makes a poster for WhatsApp, and says the answer back.
 
-**Try it: https://saathi-iota-ten.vercel.app**
+**Try it: https://saathi-iota-ten.vercel.app** (the link stays the same after the rename from Saathi to Boni; the Vercel project is now called `boni`)
 
 Built for *India Runs on Voice*, the Scaler x Wispr Flow hackathon (small business track).
 
@@ -35,7 +35,7 @@ Photo-only send uses Claude vision when configured. Keep handwriting clear and t
 
 ## What it does
 
-| She says | Saathi does |
+| She says | Boni does |
 | --- | --- |
 | "आम 400, तेल 180, मसाला 150, जार 470, 40 जार बने" | Works out cost per jar and a selling price |
 | "10 jars cost me 80, what do I charge to make 200?" | Answers ₹28, the exact price that earns it |
@@ -75,14 +75,14 @@ Docker, no setup and no keys:
 docker compose up --build
 ```
 
-Open http://localhost:8080. Without keys Saathi runs in **demo mode**: a rule parser that understands the example phrases in Hindi and English, with no model, voice or generated images.
+Open http://localhost:8080. Without keys Boni runs in **demo mode**: a rule parser that understands the example phrases in Hindi and English, with no model, voice or generated images.
 
 For the full product, copy `.env.example` to `.env` and set what you have:
 
 | Variable | Gives you | Without it |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | Open conversation in eight languages, photo understanding (Claude Haiku 5.5) | Demo mode |
-| `ELEVENLABS_API_KEY` | Saathi's voice, and a mic that works in every browser | Browser speech synthesis and recognition |
+| `ELEVENLABS_API_KEY` | Boni's voice, and a mic that works in every browser | Browser speech synthesis and recognition |
 | `OPENROUTER_API_KEY` or `GEMINI_API_KEY` | Generated photo when she supplies none | Her own photo, or a brand texture panel |
 
 Optional overrides (`SAATHI_MODEL`, `SAATHI_EFFORT`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL`, `ELEVENLABS_STT_MODEL`, `SAATHI_IMAGE_MODEL`) are documented in `.env.example`.
@@ -123,7 +123,7 @@ Open the panel (top right), go to settings, load Sunita's shop, then say or type
 6. `who still owes me money?`
 7. `इस महीने का हिसाब`
 
-Then load Rita's parlour and try `शुक्रवार दोपहर 2 बजे नेहा की दुल्हन मेहंदी लिख लो`. It clashes with an existing booking, and Saathi says so.
+Then load Rita's parlour and try `शुक्रवार दोपहर 2 बजे नेहा की दुल्हन मेहंदी लिख लो`. It clashes with an existing booking, and Boni says so.
 
 ## What is real
 
@@ -133,7 +133,7 @@ Then load Rita's parlour and try `शुक्रवार दोपहर 2 ब
 | Conversation | Claude Haiku 5.5 calling tools, with the guards above. Without a key, a rule parser for the example phrases. |
 | Voice in and out | ElevenLabs speech-to-text and text-to-speech when the key is set; the browser's own otherwise. |
 | Poster | Drawn in the browser on a canvas. The photo area uses her attached product photo or a generated one. |
-| WhatsApp | Opens WhatsApp with the poster or message ready. Saathi never sends anything by itself. |
+| WhatsApp | Opens WhatsApp with the poster or message ready. Boni never sends anything by itself. |
 | UPI IDs in the demo shops | Made up. Set a real one in settings. |
 | Accounts, login, sync | None. One browser, one shop. |
 
@@ -145,7 +145,7 @@ Run `npm run dev` for the Vite app and local API. The demo stores a shop per bro
 - Customer records, orders, recurring plans, prices, effective payments and the activity log persist independently of chat. The latest 24 chat messages and 24 posters, including associated photos, use IndexedDB when available. Clearing site data removes local records. There is no server backup.
 - The optional six-digit PIN shields the interface on reopen and after backgrounding. It is local, with no credentials sent to the server. It does not encrypt stored records. No PIN recovery or voice fingerprinting is provided. Keep a device lock enabled and use fictional data during the demo.
 - The call control alternates listening and speech. Two silences return to chat. For Wispr Flow, focus the composer and use the installed dictation interface. Recorded mic audio is transcribed without being saved by the app.
-- `BRAVE_SEARCH_API_KEY` enables live links for tutorial searches. Without it Saathi offers direct search links. `ELEVENLABS_MALE_VOICE_ID` overrides the second voice. Set the optional keys in the server environment only.
+- `BRAVE_SEARCH_API_KEY` enables live links for tutorial searches. Without it Boni offers direct search links. `ELEVENLABS_MALE_VOICE_ID` overrides the second voice. Set the optional keys in the server environment only.
 - Weekly fees use a non-payable demonstration QR. No money is collected and no book access is restricted.
 
 ## How it works
