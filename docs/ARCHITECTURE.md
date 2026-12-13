@@ -5,14 +5,14 @@ Boni is one stateless Node service (Hono) and a React single-page app. This docu
 ## A turn, start to finish
 
 1. **Her words arrive.** From Wispr Flow (text landing in the visible composer), from the mic (recorded, then `POST /api/listen`), or typed. A photo may be attached first.
-2. **The browser posts** `TurnRequest` to `/api/turn`: her text, the optional photo, the last twelve lines of conversation, the whole shop `State`, the previous state for undo, her language, and the browser's local date and time (`shared/types.ts`).
+2. **The browser posts** `TurnRequest` to `/api/turn`: her text, the optional photo, the last twenty-four lines of conversation, the whole shop `State`, the previous state for undo, her language, and the browser's local date and time (`shared/types.ts`).
 3. **The server builds the prompt** (`server/agent.ts`). The system prompt (`server/prompt.ts`) is fixed and cached. The last user message carries a `<state>` block: profile, price list, open orders, month totals, computed insights and today's date. Keeping state in the last message leaves the cached prefix untouched.
 4. **The model loop** runs for at most a few calls. Each tool call is validated with zod, run against the working state, and its result returned. An `ask` call ends the turn with a question and tappable options.
 5. **Guards run on the reply** before it is sent (see below).
-6. **Events stream back** as newline-delimited JSON: `doing` (a tool started), `card` (a result to show), `say` (the reply), `chips` (options), `state` (the new shop). The browser shows progress immediately and buffers the rest until the stream completes. For writes, shared/review.ts compares the state snapshots. The browser holds a two-minute draft and publishes the answer and card after local approval. It checks the stored snapshot before saving and offers undo. Simultaneous tabs still need transactional storage for strict isolation.
+6. **Events stream back** as newline-delimited JSON: `doing` (a tool started), `card` (a result to show), `say` (the reply), `chips` (options), `state` (the new shop). The browser shows progress immediately and buffers the rest until the stream completes. For writes, shared/review.ts compares the state snapshots. The browser holds a ten-minute draft and publishes the answer and card after local approval. Moving on to the next thing counts as approval, a correction does not and carries the drafted tool calls along, and who she is or a customer's bare name is saved without a readback. It checks the stored snapshot before saving and offers undo. Simultaneous tabs still need transactional storage for strict isolation.
 7. **The reply is spoken.** The browser posts it to `/api/speak`, which makes it speakable and streams back audio.
 
-If the model call fails or times out, the same turn runs through the rule parser (`server/brain.ts`), so she still gets an answer.
+A busy or dropped call is retried within the turn's 25 seconds. If it still fails, the rule parser (`server/brain.ts`) may show her something or finish a held answer, but never guesses at a save: she is asked to say it again.
 
 ## Tools
 
@@ -47,17 +47,17 @@ Pricing lives in `shared/pricing.ts`, dates in `shared/dates.ts`, and derived vi
 
 ## Keeping replies true
 
-The model is fast and fluent, and at low effort it sometimes cuts corners. These checks are in code, not only in the prompt.
+The model is given room to think and reads her words itself. Fixed rules answer only when there is no model (`withoutModel` in `server/agent.ts`). The checks below hand a doubtful reply back to the model with its tools still available, rather than speaking over it.
 
-- **Number guard.** Every rupee figure in a reply must appear in a tool result, the state block, or her own words. Otherwise the model is asked to rewrite once; if that fails, the offending sentence is dropped.
-- **Sum check.** A question with two or more numbers and a "how much" cue, answered with no tool call, is sent back with an instruction to compute it.
-- **Script check.** A reply in the wrong script for her message is sent back once.
+- **Number guard.** Every rupee figure in a reply must appear in a tool result, the state block or her own words, or be one correct sum away from what she said or a tool returned. Otherwise the model looks again; if the figure stays, that sentence is dropped.
+- **Save check.** A reply that says something was written down, when nothing was, goes back so the model can save it.
+- **Language check.** A reply in the wrong script, or in English when she speaks Hinglish, is sent back once. Hinglish on an English screen moves the screen to Hinglish.
 - **Notes check.** Planning text or tool names leaking into a reply are detected and the reply regenerated.
 - **Tool refusals.** Clashing bookings, overpayments, unknown customers and unpriced items are refused by the tool with a reason the model relays.
 
 ## The no-key parser
 
-`server/brain.ts` is a rule parser used when `ANTHROPIC_API_KEY` is absent or the model call fails. It reads number words (ढाई सौ, डेढ़ हज़ार), cost lists, order and payment sentences, and view requests in Hindi (Devanagari and Latin) and English, then calls the same tools and answers from fixed lines in `shared/lines.ts`. It exists so `docker compose up` shows a working product with no secrets.
+`server/brain.ts` is a rule parser used when `ANTHROPIC_API_KEY` is absent. It reads number words (ढाई सौ, डेढ़ हज़ार), cost lists, order and payment sentences, and view requests in Hindi (Devanagari and Latin) and English, then calls the same tools and answers from fixed lines in `shared/lines.ts`. It exists so `docker compose up` shows a working product with no secrets.
 
 ## Voice
 
@@ -73,7 +73,7 @@ The model is fast and fluent, and at low effort it sometimes cuts corners. These
 
 - **State in the browser, stateless server.** No database or accounts to provision, the same code runs on Vercel functions and in Docker, and nothing personal is stored server-side. The cost is that a shop lives in one browser.
 - **Tools over free-form answers.** A wrong price costs her money. Arithmetic and dates are deterministic and unit tested; the model's job is understanding and tone.
-- **Claude Haiku 5.5 at low effort, thinking off.** Voice needs a reply in about two seconds. Accuracy is recovered with tools and guards rather than a slower model.
+- **Claude Haiku 5.5 at low effort, thinking on.** With thinking off it answered a second or two sooner but often said a thing was saved without saving it: 12 of 50 facts from a real new owner's chat were kept, against 46 of 50 with it on. A turn takes about three seconds.
 - **Server speech-to-text.** Browser speech recognition is missing or unreliable outside Chrome, and weak for Indian languages.
 - **Conversation.** A local thread, a hands-free call view and the history panel share one store. Audio replay uses a bounded per-tab memory cache cleared on shop reset.
 
@@ -96,7 +96,7 @@ An order's paid field tracks net retained money. Cancellation removes receivable
 
 A monthly agreement creates one fixed invoice per calendar month that has had an active service day. Pauses include both endpoints. Stop dates are exclusive. No proration or retroactive change to issued bills. On open or date refresh, the browser rolls forward the current and undo snapshots. Automatic bills get activity records. The daily schedule uses virtual occurrences that do not contribute extra debt.
 
-The local chat is a display history. The model sees the latest 12 in-session text messages, a bounded order summary, current shop facts and recent changes. Reload starts with fresh dialogue context. The shop remains available to tools, including older jobs outside the prompt window. Details attach to new jobs as snapshots. Name tags distinguish namesakes. Changing a name does not automatically migrate records.
+The local chat is a display history. The model sees the latest 24 in-session text messages, a bounded order summary, current shop facts and recent changes. Reload starts with fresh dialogue context. The shop remains available to tools, including older jobs outside the prompt window. Details attach to new jobs as snapshots. Name tags distinguish namesakes. Changing a name does not automatically migrate records.
 
 The optional PIN stores a salted PBKDF2 verifier with local retry throttling. It is a screen privacy measure for ordinary shared-phone use. Local browser storage and API endpoints are outside this protection. Remote authentication, encrypted backup, multi-device recovery and server-side abuse controls remain deployment work.
 

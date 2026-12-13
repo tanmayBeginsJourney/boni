@@ -36,7 +36,7 @@ it('sends actual image blocks through the SDK and validates the model extraction
   const out = await runTurn(req, () => {});
   expect(sent[0].messages.at(-1).content[1]).toMatchObject({type:'image', source:{data:req.photo?.data}});
   expect(out.state.customers?.[0].fields[0].value).toBe('36 in');
-  expect(JSON.parse(stateBlock(out.state, req)).customers_with_saved_details).toEqual(['Rita']);
+  expect(JSON.parse(stateBlock(out.state, req)).customers_with_saved_details).toEqual([{ name: 'Rita', saved: ['Waist'] }]);
   expect(stateBlock(out.state, req)).not.toContain('36 in');
 });
 

@@ -14,7 +14,7 @@ Boni is a voice-first business assistant for women in India who earn from a skil
 | Voice in and out | `web/src/voice.ts`, `server/listen.ts`, `server/speak.ts` |
 | Wispr Flow handling | `web/src/App.tsx` (the hidden field, burst detection, countdown) |
 | The screen | `web/src/App.tsx`, `web/src/cards.tsx`, `web/src/Wave.tsx`, `web/src/History.tsx` |
-| Evidence that it works | `tests/*.test.ts` (116 unit tests), `tests/evals.ts` (real-model eval) |
+| Evidence that it works | `tests/*.test.ts` (241 unit tests), `tests/evals.ts` (real-model sentences), `tests/newuser.ts` (whole chats with new owners) |
 
 ## Commands
 
@@ -25,6 +25,7 @@ npm run typecheck
 npm run build       # web app to web/dist
 npm run dev         # web on 5173, API on 8080
 npm run eval        # real model; needs ANTHROPIC_API_KEY
+npm run eval:newuser  # whole new-owner chats with the real model
 docker compose up --build
 ```
 
@@ -32,6 +33,7 @@ docker compose up --build
 
 - The model never does arithmetic or date maths. Add or extend a tool instead.
 - A tool never throws. It returns `{ error }` for the model to relay and leaves state unchanged.
+- Fixed rules do not answer in the model's place. They run only with no key or when a call fails (`withoutModel` in `server/agent.ts`); a doubtful reply goes back to the model. Keep its thinking on. Before adding a rule, run `npm run eval:newuser` with and without it.
 - The server stores nothing. State arrives in the request and returns in the `state` event.
 - Relative imports in `shared/`, `server/`, `api/` and `tests/` end in `.js`, so the same files run under tsx, Vite, vitest and Vercel.
 - Every user-facing string lives in `shared/strings.ts` (interface) or `shared/lines.ts` (fallback replies), in all seven languages.

@@ -10,10 +10,10 @@ const ALIASES: Record<Part, string[]> = {
   chest: ['सीना', 'छाती', 'seena', 'sina', 'chest', 'bust', 'छाती', 'छाती', 'छाती', 'ਛਾਤੀ', 'ਸੀਨਾ', 'છાતી', 'மார்பு', 'ఛాతీ'],
   waist: ['कमर', 'kamar', 'waist', 'ਕਮਰ', 'કમર', 'இடுப்பு', 'నడుము'],
   hip: ['हिप', 'hip', 'hips', 'seat', 'कूल्हा', 'ਹਿਪ', 'હિપ', 'இடை', 'తుంటి'],
-  shoulder: ['कंधा', 'कन्धा', 'kandha', 'shoulder', 'खांदा', 'ਮੋਢਾ', 'ખભો', 'தோள்', 'భుజం'],
-  length: ['लंबाई', 'लम्बाई', 'lambai', 'length', 'लांबी', 'ਲੰਬਾਈ', 'લંબાઈ', 'நீளம்', 'పొడవు'],
-  sleeve: ['बाज़ू', 'बाजू', 'baazu', 'bazu', 'sleeve', 'sleeves', 'आस्तीन', 'बाही', 'ਬਾਂਹ', 'ਬਾਜ਼ੂ', 'બાંય', 'கை', 'చేయి'],
-  neck: ['गला', 'gala', 'neck', 'गळा', 'ਗਲਾ', 'ગળું', 'கழுத்து', 'మెడ'],
+  shoulder: ['कंधा', 'कन्धा', 'kandha', 'kandhaa', 'kanda', 'shoulder', 'खांदा', 'ਮੋਢਾ', 'ખભો', 'தோள்', 'భుజం'],
+  length: ['लंबाई', 'लम्बाई', 'lambai', 'lambaai', 'lambaee', 'length', 'लांबी', 'ਲੰਬਾਈ', 'લંબાઈ', 'நீளம்', 'పొడవు'],
+  sleeve: ['बाज़ू', 'बाजू', 'baazu', 'bazu', 'baju', 'baaju', 'bajoo', 'bazoo', 'baazoo', 'bajuu', 'sleeve', 'sleeves', 'आस्तीन', 'बाही', 'ਬਾਂਹ', 'ਬਾਜ਼ੂ', 'બાંય', 'கை', 'చేయి'],
+  neck: ['गला', 'gala', 'galaa', 'gale', 'neck', 'गळा', 'ਗਲਾ', 'ગળું', 'கழுத்து', 'మెడ'],
 };
 
 /** What to call a measurement when asking for it. */
@@ -38,6 +38,12 @@ function partOf(label: string): Part | null {
   const l = fold(label);
   for (const [part, words] of Object.entries(ALIASES) as [Part, string[]][]) if (words.some(w => fold(w) === l || l.startsWith(fold(w) + ' '))) return part;
   return null;
+}
+
+/** True when a note only repeats measurements ("सीना 36, कमर 30"), which have their own place on the order. */
+export function onlyNaap(note: string): boolean {
+  const parts = note.replace(/^\s*(?:naap|नाप|measurements?)\s*[:\-]?\s*/iu, '').split(/[,;।\n]+/).map(p => p.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every(p => /\d/.test(p) && partOf(p.replace(/[:=]/g, ' ').replace(/\s+/g, ' ')) !== null);
 }
 
 /** Measurements a new garment order still lacks, when she gave most of them (at least three). */

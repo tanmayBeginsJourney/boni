@@ -3,23 +3,26 @@ import { searchLinks } from './search.js';
 // loop runs; without one, or if a model call fails, the rule parser answers instead.
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import type { Card, Chip, State, ToolName, TurnEvent, TurnRequest } from '../shared/types.js';
-import { BUSINESS, STRINGS } from '../shared/strings.js';
+import type { Card, Chip, Order, State, ToolName, TurnEvent, TurnRequest } from '../shared/types.js';
+import { BUSINESS, SAY, STRINGS, fill } from '../shared/strings.js';
 import { DEFAULT_LANG, LANGS } from '../shared/types.js';
-import { formatDay, formatTime, isIsoDay, weekdayKey } from '../shared/dates.js';
+import { diffDays, formatDay, formatTime, isIsoDay, weekdayKey } from '../shared/dates.js';
 import { balanceOf, insights, isCosted, monthTotals } from '../shared/select.js';
 import { profitAt } from '../shared/pricing.js';
 import { chip, fallbackLine, line, listOf } from '../shared/lines.js';
 import { missingNaap } from '../shared/naap.js';
+import { ENGLISH, ROMAN_INDIC, looksEnglish, looksHinglish } from '../shared/words.js';
 import { fillHeld, heldMemo, lastHeld, type Held } from './held.js';
 import { SYSTEM_PROMPT } from './prompt.js';
 import { isToolName, runTool, toolDefinitions, type Ctx } from './tools.js';
-import { asciiDigits, brainTurn, plan, priorHistory, spokenNumbers } from './brain.js';
+import { asciiDigits, asksDueToday, brainTurn, correctedCost, numbersAndWords, plan, priorHistory, spokenNumbers } from './brain.js';
 
 export const DEFAULT_MODEL = 'claude-haiku-5-5';
-const MAX_MODEL_CALLS = 6;
-const MODEL_TIMEOUT_MS = 12_000;
-// Low keeps a turn near two seconds. SAATHI_EFFORT=medium trades latency for a little more care.
+const MAX_MODEL_CALLS = 7;
+const MAX_CORRECTIONS = 2;
+const MODEL_TIMEOUT_MS = 25_000;
+// Low with thinking on is a few seconds a turn. Thinking is what makes the model save what she said instead of only
+// saying so: with it off, the same model wrote down 12 of 50 facts from a real chat; with it on, 46.
 const effort = () => (['low', 'medium', 'high'] as const).find((e) => e === process.env.SAATHI_EFFORT?.trim()) ?? 'low';
 
 // ------------------------------------------------------------ request validation
@@ -116,7 +119,7 @@ export const turnRequestSchema = z.object({
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), text: z.string() }))
     .catch([])
-    .transform((h) => h.slice(-12)),
+    .transform((h) => h.slice(-24)),
   state: stateSchema,
   undoState: stateSchema.nullish().transform((s) => s ?? undefined),
   photo: photoSchema.nullish().transform(p => p ?? undefined),
@@ -213,20 +216,6 @@ export function guardSay(
 }
 
 // ------------------------------------------------------------ the reply language
-// Marker words of Indian languages typed in Latin letters: Hindi, Marathi, Gujarati, Punjabi.
-const ROMAN_INDIC = new Set(
-  (
-    'ka ke ki ko hai hain ho ne se tak par mein bane bana lage laga ghante ghanta daam dam hisab hisaab mahine mahina batao bata karo kar kiya diye diya banao dikhao kya kaun kiska kitna kitne aaj kal parso mera meri mere nahi nahin haan ji aur ya bhi wala wali abhi baki baaki paise paisa rupaye likho likh lo dena dene gayi gaya chahiye thoda zyada kam badhao badha ghatao tel aam masala achaar mehndi silai ' +
-    'mala majha majhi maza mazi cha chi che aahe ahe aala aali ala ali zala zali paryant kaku kaka tai dile dila kela keli ani udya parva sathi pahije kiti kay ' +
-    'chhe mane mara mari maru nu ni aapya apya aaje kale ben bhai joiye joie ketla ketlu ane mate ' +
-    'da di ditte ditta mainu menu chahida chahidi kinne kinna hun te vich layi'
-  ).split(' '),
-);
-// Function words only: loan words like order, jar, advance and payment are used in every language here.
-const ENGLISH = new Set(
-  'the is are was were my me who what how when by for wants want paid made took this that owes owe please make show and of to in on with her his she he they has have had gave give still much many from it you your a an at will i we does did not can'.split(' '),
-);
-
 export type Script = 'deva' | 'gujr' | 'guru' | 'taml' | 'telu' | 'latin';
 const SCRIPTS: [Script, RegExp][] = [
   ['deva', /[ऀ-ॿ]/g],
@@ -363,7 +352,8 @@ export function stateBlock(state: State, ctx: Ctx): string {
     }),
     orders,
     plans: state.plans, festivals: state.festivals,
-    customers_with_saved_details: state.customers?.map(c => c.name),
+    // Which details are kept, so the model does not save them again, but never the values: those are private, and read with customer_details when she asks.
+    customers_with_saved_details: state.customers?.slice(-60).map(c => ({ name: c.name, saved: c.fields.map(f => f.label) })),
     recent_changes_oldest_first: ctx.activity?.slice(-8),
     month: { came_in: month.in, spent: month.out, still_owed_to_her: month.pending },
     insights: insights(state, ctx.today),
@@ -385,11 +375,17 @@ const TOOL_DEFS = toolDefinitions();
 const NOTES =
   /\b(she(?:'s| is) (?:asking|saying|telling)|the user|her (?:state block|latest message)|i (?:should|need to|must|can mention|will (?:reply|answer|call))|no tools? (?:is |are )?needed|reply in (?:hinglish|hindi|english|marathi|gujarati|punjabi|tamil|telugu)|my (?:earlier |own )?(?:notes|reasoning|instructions)|i (?:won'?t|will not|am not going to|'m not going to) (?:repeat|reproduce|share|be sharing)|sorry about that|i'?ll keep to|said_before|reply_in|<\/?reminder|under \d+ words|two short sentences|tool call|state block|price_batch|price_service|set_price|add_order|record_payment|update_order|make_poster|draft_message|find_tutorial|save_profile|target_profit)\b/i;
 
-const SUM_CUE = /कित|kitn|how much|how many|what if|percent|परसेंट|प्रतिशत|%|छूट|discount|எவ்வளவு|ఎంత|કેટલ|किती|ਕਿੰਨ/i;
+/** Words that tell her something has just been written down. */
+const CLAIM = /(?:^(?:saved|recorded|booked|updated|logged)\b|\bi(?:'ve| have)? (?:saved|recorded|added|logged|booked|updated)\b|\bsaved it\b|booking confirmed|\b(?:likh|note|save|add|darj|book|record|update)\s+(?:kar\s+)?(?:liya|li|liye|diya|di|diye|ho gaya|ho gayi|ho gaye|kar liya)\b|(?:लिख|नोट|सेव|ऐड|दर्ज|बुक)\s+(?:कर\s+)?(?:लिया|ली|लिए|दिया|दी|दिए|हो गया|हो गई)|नोंद केली|નોંધી લીધું|ਲਿਖ ਲਿਆ|சேமித்தேன்|నమోదు చేశాను)/iu;
 
-/** True when she asked for a figure and gave the numbers to work it out from. */
-export function asksForASum(text: string): boolean {
-  return SUM_CUE.test(text) && numbersIn(text).length >= 2;
+/** "₹200 mil gaye" in answer to a payment she has just named. It may also be plain recall, so it only earns a second look. */
+const RECEIVED = /\b(?:mil|aa)\s+ga(?:ya|ye|yi)\b|(?:मिल|आ)\s+ग(?:या|ए|ये|ई)/iu;
+
+/** True when `n` is one sum, difference, product or share of two figures in `workings`. Code checks the arithmetic; the model need not avoid it. */
+export function oneSumAway(n: number, workings: string[]): boolean {
+  const known = [...new Set(workings.flatMap((w) => [...numbersIn(w), ...spokenNumbers(w)]))].filter((x) => x > 0).slice(0, 40);
+  const same = (x: number) => Math.abs(x - n) < 0.51;
+  return known.some((a, i) => known.some((b, j) => i !== j && (same(a + b) || same(a - b) || (a !== 1 && b !== 1 && (same(a * b) || same(a / b))))));
 }
 
 /** True when the reply reads like notes to self rather than words for her. */
@@ -429,6 +425,19 @@ export type TurnTrace = {
 type Emit = (e: TurnEvent) => void;
 
 function demoTurn(req: TurnRequest, emit: Emit, fellBack: boolean, error?: string): TurnTrace {
+  if (fellBack) {
+    // The model was only out of reach for a moment: the rules may show her something, but guessing at a booking or a name
+    // ("36 suits, ₹28,800") is worse than asking her to say it once more.
+    let p: ReturnType<typeof plan> | null = null;
+    try { p = plan(req); } catch { /* said below */ }
+    if (p?.kind !== 'tool' || !READ_ONLY.has(p.tool)) {
+      const say = line('retry', req.lang, {}, req.text);
+      emit({ type: 'say', text: say });
+      emit({ type: 'chips', chips: [] });
+      emit({ type: 'state', state: req.state, wrote: false });
+      return { brain: 'demo', fellBack, guardReplaced: false, calls: [], say, chips: [], state: req.state, wrote: false, modelCalls: 0, guardRewrites: 0, languageRetries: 0, serverShow: false, error };
+    }
+  }
   const t = brainTurn(req, emit);
   const calls: ToolCall[] = t.plan.kind === 'tool' ? [{ name: t.plan.tool, input: t.plan.input, result: {} }] : [];
   return { brain: 'demo', fellBack, guardReplaced: false, calls, say: t.say, chips: [], state: t.state, wrote: t.wrote, modelCalls: 0, guardRewrites: 0, languageRetries: 0, serverShow: false, error };
@@ -441,43 +450,56 @@ const UPI = /^(पेटीएम|पेटिएम|यूपीआई|गू�
 
 /** Amounts with the way each was paid: "500 कैश और 1500 पेटीएम" is two. */
 export function splitPayments(text: string): { amount: number; method: 'cash' | 'upi' }[] {
-  const words = asciiDigits(text).replace(/[₹,।.!?]/g, ' ').split(/\s+/).filter(Boolean);
+  const said = numbersAndWords(text);
   const out: { amount: number; method: 'cash' | 'upi' }[] = [];
-  for (let i = 0; i < words.length; i++) {
-    if (!/^\d+$/.test(words[i])) continue;
-    const near = words.slice(i + 1, i + 4);
-    const method = near.find(w => CASH.test(w)) ? 'cash' : near.find(w => UPI.test(w)) ? 'upi' : null;
-    if (method) out.push({ amount: Number(words[i]), method });
-  }
+  said.forEach((amount, i) => {
+    if (typeof amount !== 'number') return;
+    // The nearest way of paying within three words, after the amount first: "500 कैश", "पेटीएम से 1500".
+    for (let d = 1; d <= 3; d++) {
+      const near = [said[i + d], said[i - d]].find((w): w is string => typeof w === 'string' && (CASH.test(w) || UPI.test(w)));
+      if (near) { out.push({ amount, method: CASH.test(near) ? 'cash' : 'upi' }); return; }
+    }
+  });
   return out;
 }
 
-const NET = new Set(['record_payment', 'add_order', 'set_price']);
+/** "800 सिलाई, 300 एडवांस" is an ₹800 job. A total that is really the price plus the advance is put back to the price she said. */
+function totalAsSaid(input: unknown, text: string): unknown {
+  const o = input as { total?: unknown; advance?: unknown } | null;
+  if (!o || typeof o.total !== 'number' || typeof o.advance !== 'number' || o.advance <= 0) return input;
+  const said = spokenNumbers(text);
+  const price = o.total - o.advance;
+  return !said.includes(o.total) && said.includes(price) && said.includes(o.advance) ? { ...o, total: price } : input;
+}
 
-function missedWrite(req: TurnRequest, ctx: Ctx): { state: State; card?: Card; tool: ToolName; calls: ToolCall[]; ask?: string } | null {
+/** The card a short "show me" asks for: today's work, or one customer's saved details. */
+function askedToSee(req: TurnRequest): { tool: ToolName; input: unknown; kind: Card['kind'] } | null {
+  if (asksDueToday(req.text)) return { tool: 'show', input: { view: 'today' }, kind: 'today' };
+  if (req.text.trim().split(/\s+/).length > 7) return null;
   let p: ReturnType<typeof plan>;
   try { p = plan(req); } catch { return null; }
-  if (p.kind !== 'tool' || !NET.has(p.tool)) return null;
-  const tool = p.tool as ToolName;
-  const base = p.input as Record<string, unknown>;
-  const parts = tool === 'record_payment' ? splitPayments(req.text) : [];
-  const inputs = parts.length >= 2 ? parts.map(x => ({ ...base, amount: x.amount, method: x.method })) : [base];
-  let state = req.state;
-  let card: Card | undefined;
-  const calls: ToolCall[] = [];
-  for (const input of inputs) {
-    const out = runTool(tool, state, input, ctx);
-    if (out.result.error !== undefined || out.ask) {
-      // A clash or a missing detail: ask it, and hold this call for her answer.
-      const question = out.ask?.question ?? out.errorLine;
-      if (!question || calls.length) return null;
-      return { state: req.state, tool, ask: question, calls: [{ name: tool, input, result: out.result.error !== undefined ? out.result : { error: 'asked: ' + question } }] };
-    }
-    state = out.state;
-    calls.push({ name: tool, input, result: out.result });
-    card = out.card ?? card;
-  }
-  return card && state !== req.state ? { state, card, tool, calls } : null;
+  return p.kind === 'tool' && p.tool === 'customer_details' && !(p.input as { fields?: unknown }).fields ? { tool: 'customer_details', input: p.input, kind: 'details' } : null;
+}
+
+/** Today's jobs said one by one, then the next one coming, so she can listen without looking. */
+function dueAloud(card: Extract<Card, { kind: 'today' }>, req: TurnRequest): string {
+  const say = SAY[req.lang];
+  const one = (o: Order) => {
+    const days = diffDays(o.due, req.today);
+    const when = days >= 2 && days <= 6 ? fill(say.inDays, { n: days }) : formatDay(o.due, req.lang, req.today);
+    return fill(say.give, { who: o.customer, item: o.item, when: req.lang === 'en' || req.lang === 'hl' ? when.toLowerCase() : when }) + say.stop.trim();
+  };
+  const next = card.upcoming.slice(0, card.due.length ? 1 : 2);
+  const none = card.due.length ? [] : [line('today_free', req.lang)];
+  return [...none, ...card.due.slice(0, 5).map(one), ...next.map(one)].join(' ');
+}
+
+/** Two payments from one customer in one sentence show as one card with their sum. */
+function joinPayments(cards: Card[]): Card | undefined {
+  const last = cards.at(-1);
+  if (last?.kind !== 'payment') return last;
+  const same = cards.filter((c): c is Extract<Card, { kind: 'payment' }> => c.kind === 'payment' && c.customer === last.customer);
+  return same.length > 1 ? { ...last, amount: same.reduce((n, c) => n + c.amount, 0) } : last;
 }
 
 /** Her short answer completes the change held by the last reply. Null when it does not, and the model takes the turn. */
@@ -496,7 +518,8 @@ function resumeHeld(req: TurnRequest, emit: Emit): TurnTrace | null {
     if (out.result.error !== undefined || out.ask) return null;
     state = out.state;
     calls.push({ name: c.name, input: c.input, result: out.result });
-    if (out.card) { card = out.card; tool = c.name; }
+    // The order slip is what she waits for; saved measurements are already on it.
+    if (out.card && !(card?.kind === 'order' && out.card.kind === 'details')) { card = out.card; tool = c.name; }
   }
   if (state === req.state || missingNaap(req.state, state, req.lang)) return null;
   const say = card ? fallbackLine(card, req.lang, { today: req.today, seed: req.text }) : line('unsure', req.lang, {}, req.text);
@@ -507,22 +530,62 @@ function resumeHeld(req: TurnRequest, emit: Emit): TurnTrace | null {
   return { brain: hasKey() ? 'claude' : 'demo', fellBack: false, guardReplaced: false, calls, say, chips: [], state, wrote: true, modelCalls: 0, guardRewrites: 0, languageRetries: 0, serverShow: false };
 }
 
-/** Runs one validated turn. Never throws: a model failure falls back to the rule parser. */
-export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: string; forceDemo?: boolean } = {}): Promise<TurnTrace> {
+/**
+ * The turn with no model to take it: no key, or the call failed. Every fixed rule lives here and only here, so when the
+ * model is there it reads her words itself and nothing answers over it.
+ */
+function withoutModel(req: TurnRequest, emit: Emit, error?: string): TurnTrace {
+  const fellBack = error !== undefined;
   const b = BUSINESS[req.lang];
-  const priceChange = /^(?:(?:please|ज़रा|जरा|थोड़ा|thoda|zara)\s+)?(?:da+m|rate|price|दाम|रेट|कीमत)\s+(badha+|badha+o|badha+na|badhao|badha|बढ़ा|बढा|बढ़ाओ|बढाओ|घटा|घटाओ|कम|ghatao|ghata|kam)(?:\s*(?:karo|kar|कर|करो))?(?:\s*(?:do|dijiye|dijie|dijiyeji|दो|दीजिए|दीजिये|दें|please))?[.!।?]*$/iu.exec(req.text.trim());
-  if(!req.photo && req.lang==='hi' && priceChange){
-    const down=/कम|घट|kam|ghat/i.test(priceChange[1]);
-    const say=down?'हाँ जी, कितने रुपये कम करूँ?':'हाँ जी, कितने रुपये बढ़ाऊँ?';
-    emit({type:'say',text:say});
-    emit({type:'state',state:req.state,wrote:false});
-    return {brain:hasKey()&&!opts.forceDemo?'claude':'demo',fellBack:false,guardReplaced:false,calls:[],say,chips:[],state:req.state,wrote:false,modelCalls:0,guardRewrites:0,languageRetries:0,serverShow:false};
+  if (req.photo || [b.kept, b.returned].some(k => req.text.replace(/ #\d+$/, '') === k)) return demoTurn(req, emit, fellBack, error);
+  const resumed = resumeHeld(req, emit);
+  if (resumed) return { ...resumed, fellBack, error };
+  const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState, activity: req.activity };
+  const answer = (tool: ToolName, inputs: unknown[], words?: (card: Card) => string): TurnTrace | null => {
+    let state = req.state;
+    const made: Card[] = [];
+    const calls: ToolCall[] = [];
+    let chips: Chip[] = [];
+    for (const input of inputs) {
+      const out = runTool(tool, state, input, ctx);
+      if (out.result.error !== undefined || out.ask || !out.card) return null;
+      state = out.state;
+      made.push(out.card);
+      calls.push({ name: tool, input, result: out.result });
+      chips = out.chips ?? [];
+    }
+    const card = joinPayments(made)!;
+    const say = words?.(card) ?? fallbackLine(card, req.lang, { today: req.today, seed: req.text });
+    if (!say) return null;
+    const wrote = state !== req.state;
+    emit({ type: 'card', card, tool });
+    emit({ type: 'say', text: say });
+    emit({ type: 'chips', chips });
+    emit({ type: 'state', state, wrote });
+    return { brain: 'demo', fellBack, guardReplaced: false, calls, say, chips, state, wrote, modelCalls: 0, guardRewrites: 0, languageRetries: 0, serverShow: !wrote, error };
+  };
+  let done: TurnTrace | null = null;
+  if (asksDueToday(req.text)) done = answer('show', [{ view: 'today' }], card => card.kind === 'today' && card.due.length + card.upcoming.length ? dueAloud(card, req) : '');
+  // "नहीं, तेल 180 का था": only that amount changes in the list she just gave.
+  const corrected = done ? null : correctedCost(req);
+  if (corrected) done = answer('price_batch', [corrected]);
+  const parts = done ? [] : splitPayments(req.text);
+  if (parts.length >= 2) {
+    const p = plan(req);
+    if (p.kind === 'tool' && p.tool === 'record_payment') done = answer('record_payment', parts.map(x => ({ ...p.input as object, ...x })));
   }
-  if (!req.photo && [b.kept,b.returned].some(k => req.text.replace(/ #\d+$/, '') === k)) return demoTurn(req,emit,false);
+  return done ?? demoTurn(req, emit, fellBack, error);
+}
+
+/** Runs one validated turn. Never throws: a model failure falls back to the rule parser. */
+export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: string; forceDemo?: boolean } = {}): Promise<TurnTrace> {
+  // Hindi typed or heard in Latin letters on an English screen is answered, readbacks and fixed lines included, in Hinglish.
+  const req: TurnRequest = given.lang === 'en' && looksHinglish(given.text) ? { ...given, lang: 'hl' } : given;
+  if (opts.forceDemo || !hasKey()) return withoutModel(req, emit);
+  // Asha asked one thing and her whole answer is that one thing ("रविवार सुबह 11 बजे", "7"): there is nothing left to
+  // understand, so it goes straight in. Anything more than the bare answer is for the model.
   const resumed = !req.photo && resumeHeld(req, emit);
   if (resumed) return resumed;
-  if (opts.forceDemo || !hasKey()) return demoTurn(req, emit, false);
-
   const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState, activity: req.activity };
   const model = opts.model || process.env.SAATHI_MODEL?.trim() || DEFAULT_MODEL;
   const block = stateBlock(req.state, ctx);
@@ -536,14 +599,15 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   const want = req.lang==='hi' && detected.script==='latin' && detected.label!=='English'
     ? { label:'Spoken Hindi in Devanagari script. No romanized Hindi, even though her words came in Latin letters; write names in Devanagari too.',script:'deva' as const } : detected;
   const replyTag = `<reply_in>${want.label}</reply_in>`;
+  const hinglish = want.label.startsWith('Hinglish');
   // Her last few replies from Saathi, so this one does not open or run the same way.
   const recent = [...new Set(history.filter((m) => m.role === 'assistant' && m.text.trim().split(/\s+/).length >= 3).map((m) => m.text.replace(/<held>[\s\S]*?<\/held>/g, '').trim()))].slice(-3);
   const saidBefore = recent.length ? `<said_before>\n${recent.map((t) => `- ${t}`).join('\n')}\n</said_before>` : '<said_before>nothing yet</said_before>';
   // Said last, where the reply is about to be written: the few habits that make her sound like a person.
-  const reminder = `<reminder>Spoken aloud: at most two short sentences, under 30 words; a third only for advice or an explanation she asked for. Full spoken sentences, never a comma list of fields. If her intent is clear, act now without asking her to confirm. If a detail is missing, ask only for that detail, with no apology and no claim that something failed. No preamble or dot-separated lists. For a greeting, thanks, small talk, a joke or a feeling: no rupee figures, and at most one passing mention of her work, often none.</reminder>`;
+  const reminder = `<reminder>If her latest message gives something to keep, save it with the right tools before you speak, along with anything she said earlier in this chat that never reached <state>. A greeting, a question or a chat needs nothing saved. Never ask for anything already in <state> or in this chat. If one detail is missing, save the rest and ask only for that. Spoken aloud: one or two short sentences, a little more when she asks for advice or an explanation. Full spoken sentences, never a comma list of fields. No preamble or dot-separated lists. For a greeting, thanks, small talk, a joke or a feeling: no rupee figures, and at most one passing mention of her work, often none.</reminder>`;
   const closing = `${saidBefore}\n${reminder}\n${replyTag}`;
   const userText = req.photo && req.text === STRINGS[req.lang].photo
-    ? 'Read this page. Extract legible details in the original units. For clear named measurements, a written order or a rate sheet propose the appropriate tool in one turn. Otherwise summarize what you see and ask one short question. Do not post screenshot payments.'
+    ? 'Read this page. Extract legible details in the original units. For clear named measurements, a written order or a rate sheet propose the appropriate tool in one turn. Call that tool now: the app reads every change back to her and saves only on her yes, so never ask permission to save. Otherwise summarize what you see and ask one short question. Do not post screenshot payments.'
     : req.text;
   const messages: Anthropic.MessageParam[] = [
     ...history.map((m) => ({ role: m.role, content: m.text })),
@@ -561,43 +625,39 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   let languageRetries = 0;
   const deadline = Date.now() + MODEL_TIMEOUT_MS;
   let attempts = 0;
-  const callModel = async (talkOnly = false) => {
-    const send = async () => {
-      const started = Date.now();
-      if (started >= deadline || attempts >= MAX_MODEL_CALLS) throw new Error('turn budget exhausted');
-      attempts++;
-      const response = await getClient().messages.create(
-        {
-          model,
-          max_tokens: 1024,
-          thinking: { type: 'disabled' },
-          output_config: { effort: effort() },
-          system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-          tools: TOOL_DEFS,
-          ...(talkOnly ? { tool_choice: { type: 'none' as const } } : {}),
-          messages,
-        },
-        { timeout: deadline - started, maxRetries: 0 },
-      );
-      const u = response.usage;
-      console.info('[saathi] usage', JSON.stringify({ model, attempt: attempts, ms: Date.now() - started,
-        input: u.input_tokens, output: u.output_tokens, cacheWrite: u.cache_creation_input_tokens ?? 0,
-        cacheRead: u.cache_read_input_tokens ?? 0 }));
-      return response;
-    };
-    try {
-      return await send();
-    } catch (e) {
-      // One immediate second try for a dropped connection only; timeouts and API errors go to the rule parser.
-      if (e instanceof Anthropic.APIConnectionError && !(e instanceof Anthropic.APIConnectionTimeoutError)) return await send();
-      throw e;
-    }
+  const callModel = async () => {
+    const started = Date.now();
+    if (started >= deadline || attempts >= MAX_MODEL_CALLS) throw new Error('turn budget exhausted');
+    attempts++;
+    // A busy or dropped moment is tried again by the SDK, as long as the turn's own time lasts.
+    const response = await getClient().messages.create(
+      {
+        model,
+        max_tokens: 4000,
+        thinking: { type: 'adaptive' },
+        output_config: { effort: effort() },
+        system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+        tools: TOOL_DEFS,
+        messages,
+      },
+      { timeout: deadline - started, maxRetries: 3, signal: AbortSignal.timeout(deadline - started) },
+    );
+    const u = response.usage;
+    console.info('[saathi] usage', JSON.stringify({ model, attempt: attempts, ms: Date.now() - started,
+      input: u.input_tokens, output: u.output_tokens, cacheWrite: u.cache_creation_input_tokens ?? 0,
+      cacheRead: u.cache_read_input_tokens ?? 0 }));
+    return response;
   };
 
   let state = req.state;
   const calls: ToolCall[] = [];
   const applied = new Map<string,Record<string,unknown>>();
   const facts: string[] = [stateBlock(req.state, { ...ctx, activity: undefined }), plainFacts(req.state, ctx), req.text, ...history.map((m) => m.text)];
+  // Her latest words and what the tools gave back: a figure that is one sum away from these is right, and is hers to hear.
+  const workings: string[] = [req.text, ...history.filter((m) => m.role === 'user').slice(-4).map((m) => m.text)];
+  const derived = (say: string) => numbersIn(say).filter((n) => oneSumAway(n, workings));
+  /** Money she would hear that is in no record, tool result or words of hers, and is not a plain sum of them. */
+  const unsupported = (say: string) => unknownNumbers(say, facts).filter((n) => moneyNumbers(say).includes(n) && !oneSumAway(n, workings));
   let lastCard: Card | undefined;
   // Cards go out with the reply, so a change held back at the end of the turn shows nothing unsaved.
   const cards: TurnEvent[] = [];
@@ -606,10 +666,33 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   let asked: { question: string; options: string[] } | undefined;
   let modelCalls = 0;
   let error: string | undefined;
-  let serverShow = false;
   let guardRewrites = 0;
-  let lastStop: string | null = null;
-  let sumRetried = false;
+  let corrections = 0;
+  let claimChecked = false;
+  /** What is wrong with a finished reply, as a note to the model, or null when it can be said as it is. */
+  const problem = (text: string): string | null => {
+    if (!text) return null;
+    if (looksLikeNotes(text)) {
+      languageRetries++;
+      return 'That contained notes to yourself, which she would hear read aloud. Write only the words you say to her about what she asked: no apology, no mention of this correction.';
+    }
+    // U+FFFD is a letter the model garbled; the sentence is said again rather than spoken broken.
+    if (text.includes('\uFFFD') || wrongScript(text, want.script) || (hinglish && looksEnglish(text))) {
+      languageRetries++;
+      return 'Say exactly that again in this language and script, changing nothing else.';
+    }
+    if (state === req.state && !claimChecked && (CLAIM.test(text) || (numbersIn(req.text).length > 0 && RECEIVED.test(text)))) {
+      claimChecked = true;
+      guardRewrites++;
+      return 'She will hear that something was saved, but no tool saved anything in this turn. If she gave you something to keep, call the tool for it now, then reply. If not, reply without saying it was saved. If you only told her what is already in her book, repeat your reply.';
+    }
+    const missing = unsupported(text);
+    if (missing.length) {
+      guardRewrites++;
+      return `The figures ${missing.join(', ')} are not in her records, a tool result or her own words. If one is a sum you worked out yourself, call calculate (or price_batch) and then say it. If it is only general knowledge, repeat your reply. Otherwise say it without that figure.`;
+    }
+    return null;
+  };
 
   try {
     for (; modelCalls < MAX_MODEL_CALLS; ) {
@@ -621,36 +704,17 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
         .join(' ')
         .trim();
 
-      lastStop = res.stop_reason;
       if (res.stop_reason === 'refusal') throw new Error('refusal');
       if (res.stop_reason !== 'tool_use') {
         // end_turn, or a reply cut at max_tokens: either way the text is the reply.
         say = text;
-        // A reply in the wrong script is sent back once to be said again in hers.
-        if (text && res.stop_reason === 'end_turn' && languageRetries < 1 && modelCalls < MAX_MODEL_CALLS) {
-          const notes = looksLikeNotes(text);
-          // U+FFFD is a letter the model garbled; the sentence is said again rather than spoken broken.
-          // She asked for a figure and the model answered without working it out: send it back to do the sum.
-          if (!notes && !calls.length && !sumRetried && asksForASum(req.text)) {
-            sumRetried = true;
-            messages.push({ role: 'assistant', content: text });
-            messages.push({
-              role: 'user',
-              content: `She gave you the numbers and asked for a figure. Work it out now with calculate (or price_batch with target_profit when she wants a price that earns a set amount), then tell her the answer as a number in the first sentence. Do not ask her anything. ${replyTag}`,
-            });
-            continue;
-          }
-          if (notes || text.includes('\uFFFD') || wrongScript(text, want.script)) {
-            languageRetries++;
-            messages.push({ role: 'assistant', content: text });
-            messages.push({
-              role: 'user',
-              content: notes
-                ? `That contained notes to yourself, which she would hear read aloud. Write only the words you say to her about what she asked: no apology, no mention of this correction, nothing else. ${replyTag}`
-                : `Say exactly that again in this language and script, changing nothing else. ${replyTag}`,
-            });
-            continue;
-          }
+        // What is off about the reply goes back to the model, tools still in hand, so it can put it right itself.
+        const fix = res.stop_reason === 'end_turn' && corrections < MAX_CORRECTIONS && modelCalls < MAX_MODEL_CALLS ? problem(text) : null;
+        if (fix) {
+          corrections++;
+          messages.push({ role: 'assistant', content: res.content });
+          messages.push({ role: 'user', content: `${fix} ${replyTag}` });
+          continue;
         }
         break;
       }
@@ -674,17 +738,19 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
           results.push({type:'tool_result',tool_use_id:use.id,content:JSON.stringify({...prior,already_applied_this_turn:true})});
           continue;
         }
+        if (use.name === 'add_order') use.input = totalAsSaid(use.input, req.text);
         let out = runTool(use.name, state, use.input, ctx);
-        if (req.photo && (use.name==='record_payment' || out.state.ledger.some(e=>(e.kind==='in'||e.refund) && !state.ledger.includes(e)))) {
+        // Money on a slip she photographed as an order is part of the order, and is read back to her. A payment on its own (a screenshot) is not proof.
+        if (req.photo && use.name!=='add_order' && (use.name==='record_payment' || out.state.ledger.some(e=>(e.kind==='in'||e.refund) && !state.ledger.includes(e)))) {
           out={state,result:{error:'Image evidence cannot verify money received. Ask her to state the payment separately without the image.'}};
         }
-        // Her own product photo stays on her poster unless she asked for it to be improved or replaced.
-        if (out.card?.kind==='poster' && req.photo && out.card.variant==='product' && !out.card.photoMode) out.card.photoMode='original';
+        // Her own product photo goes on her poster cleaned up by the image model; the app shows the photo itself until that is ready, or if it fails.
+        if (out.card?.kind==='poster' && req.photo && out.card.variant==='product' && !out.card.photoMode) out.card.photoMode='enhance';
         if (out.card?.kind==='links' && !calls.some(c=>c.name==='find_tutorial')) {
           await searchLinks(out.card,deadline-Date.now());
           out.result = {query:out.card.query, source_links:out.card.results?.map(r=>new URL(r.url).hostname) ?? [], search_links_available:true};
         }
-        if (out.ask && !out.result.error) {
+        if (out.ask && !out.result.error && use.name === 'ask') {
           // The question and its options must be in her language too. Saved names stay as saved.
           const saved = new Set([...state.orders.map((o) => o.customer.trim()), ...state.items.flatMap((i) => [i.name, i.unit])]);
           const off = (o: string) => !saved.has(o.trim()) && wrongScript(o, want.script);
@@ -706,6 +772,7 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
         calls.push({ name: use.name, input: use.input, result: out.result });
         const json = JSON.stringify(out.result);
         facts.push(json);
+        if (json.length < 1500) workings.push(json);
         if (out.card && isToolName(use.name)) {
           lastCard = out.card;
           lastChips = out.chips ?? [];
@@ -723,33 +790,17 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     error = e instanceof Anthropic.APIError ? `api ${e.status ?? ''} ${e.name}` : e instanceof Error ? e.message : 'unknown';
     console.error('[saathi] model call failed', e instanceof Anthropic.APIError ? e.status : 'unavailable');
     // Nothing has run yet: let the rule parser take the whole turn.
-    if (!calls.length) return demoTurn(req, emit, true, error);
+    if (!calls.length) return withoutModel(req, emit, error);
     say = '';
   }
 
-  // She asked to see something and the model answered from the state block without a card:
-  // show is read-only, so put the card on screen anyway when the rule parser reads it as a view.
-  if (!calls.length && !asked && !error) {
-    try {
-      const p = plan(req);
-      // Only a short, plain request to see something; a longer sentence that merely mentions the week or the account is talk.
-      // Reading a customer's saved details ("मीना जी का नाप दिखाओ") is read-only too, and its card says it better than the model did.
-      const recall = p.kind === 'tool' && p.tool === 'customer_details' && !(p.input as { fields?: unknown }).fields;
-      if (p.kind === 'tool' && (p.tool === 'show' || recall) && !req.photo && req.text.trim().split(/\s+/).length <= 7) {
-        serverShow = true;
-        emit({ type: 'doing', tool: p.tool });
-        const out = runTool(p.tool, state, p.input, ctx);
-        calls.push({ name: p.tool, input: p.input, result: out.result });
-        facts.push(JSON.stringify(out.result));
-        if (out.card && out.result.error === undefined) {
-          lastCard = out.card;
-          lastChips = out.chips ?? [];
-          cards.push({ type: 'card', card: out.card, tool: p.tool });
-          if (recall) say = fallbackLine(out.card, req.lang, { today: req.today, seed: req.text });
-        }
-      }
-    } catch {
-      /* the reply stands on its own */
+  // She asked to see today's work or someone's measurements and the model told her from the book without opening the
+  // card: it goes on screen beside the model's own words, which are never touched.
+  if (!asked && !error && state === req.state && !req.photo) {
+    const view = askedToSee(req);
+    if (view && !cards.some(c => c.type === 'card' && c.card.kind === view.kind)) {
+      const out = runTool(view.tool, state, view.input, ctx);
+      if (out.card && out.result.error === undefined) { lastCard = out.card; cards.splice(0, cards.length, { type: 'card', card: out.card, tool: view.tool }); }
     }
   }
 
@@ -762,49 +813,14 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     say = asked.question || fallback();
     chips = asked.options.map((label) => ({ label }));
   } else {
-    if (!say || (sumRetried && !calls.length)) say = fallback();
+    if (!say) say = fallback();
     else {
-      // In plain conversation, with no tool called, a number that is not written as money is
-      // general knowledge (a year, a quantity in a recipe) and is hers to hear. Money is always checked.
-      if (!calls.length) {
-        const money = new Set(moneyNumbers(say));
-        const free = unknownNumbers(say, facts).filter((n) => !money.has(n));
-        if (free.length) facts.push(free.join(' '));
-      }
-      let missing = unknownNumbers(say, facts);
-      // A number that is in no tool result, not in her shop and not in her words: hand the reply
-      // back once to be said again without it, in the same voice, rather than swapping in a canned line.
-      if (missing.length && !error && lastStop === 'end_turn') {
-        guardRewrites++;
-        console.warn('[saathi] guard requested rewrite');
-        try {
-          messages.push({ role: 'assistant', content: say });
-          messages.push({
-            role: 'user',
-            content: `A check on your last reply: the figures ${missing.join(', ')} are not in her records, a tool result or her own words. If any of them is about her shop, her money, her orders or her customers, say the reply again in the same warm voice without that figure, keeping everything else, and do not work out any figure yourself. If they are only general knowledge that has nothing to do with her shop (a year in history, a quantity in a recipe, an age), repeat your reply exactly as it was. Reply with the wording only.\n${replyTag}`,
-          });
-          modelCalls++;
-          const res = await callModel(true);
-          const again = res.content
-            .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-            .map((b) => b.text)
-            .join(' ')
-            .trim();
-          if (again && !wrongScript(again, want.script)) {
-            say = again;
-            missing = unknownNumbers(say, facts);
-            // General knowledge she asked for (a year, a quantity in a recipe): no tool ran, the model
-            // kept it on a second look, and it is not written as money. That may stand.
-            if (missing.length && !calls.length && !moneyNumbers(say).some((n) => missing.includes(n))) missing = [];
-          }
-        } catch (e) {
-          console.error('[saathi] guard rewrite failed');
-        }
-      }
+      // She was shown the reply's figures were off and the model kept one: only a sentence with unbacked money in it goes.
+      const missing = unsupported(say);
       if (missing.length) {
-        const g = guardSay(say, facts, fallback, true);
-        console.warn('[saathi] guard removed unsupported numbers');
-        guardReplaced = true;
+        const g = guardSay(say, [...facts, missing.filter((n) => !moneyNumbers(say).includes(n)).join(' '), derived(say).join(' ')], fallback, true);
+        if (g.replaced) console.warn('[saathi] guard removed unsupported numbers');
+        guardReplaced = g.replaced;
         say = g.say;
       }
     }
@@ -825,31 +841,25 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     guardReplaced = true;
     say = fallback();
   }
-  // A booking, payment or price she states is never just acknowledged: when the model wrote nothing and the
-  // rule parser reads one of those, it runs (each part of a split payment with its own method). A clash or a
-  // missing detail it finds is asked, and held for her answer, exactly as on the model's path.
-  if (state === req.state && !asked && !req.photo && !calls.some(c => !READ_ONLY.has(c.name))) {
-    const missed = missedWrite(req, ctx);
-    if (missed?.ask) {
-      say = missed.ask;
-      asked = { question: missed.ask, options: [] };
-      calls.push(...missed.calls);
-      chips = [];
-      cards.length = 0;
-      guardReplaced = true;
-      console.warn('[saathi] the rule parser asked what the model skipped');
-    } else if (missed) {
-      state = missed.state;
-      calls.push(...missed.calls);
-      cards.length = 0;
-      cards.push({ type: 'card', card: missed.card!, tool: missed.tool });
-      say = fallbackLine(missed.card!, req.lang, { today: req.today, seed: req.text });
-      guardReplaced = true;
-      console.warn(`[saathi] ${missed.tool} done by the rule parser`);
+  // "500 कैश और 1500 पेटीएम" is two entries in the book and one ₹2,000 on the card and in the reply.
+  const paidCards = cards.flatMap(c => c.type === 'card' && c.card.kind === 'payment' ? [c.card] : []);
+  if (state !== req.state && paidCards.length > 1 && paidCards.length === cards.length) {
+    const sum = joinPayments(paidCards);
+    if (sum?.kind === 'payment' && paidCards.every(c => c.customer === sum.customer)) {
+      cards.splice(0, cards.length, { type: 'card', card: sum, tool: 'record_payment' });
+      say = fallbackLine(sum, req.lang, { today: req.today, seed: req.text });
     }
   }
+  // New prices with "रेट कार्ड बना दो", or read from a photo of her list, come back as the rate card picture, ready to forward.
+  const repriced = state !== req.state && state.profile?.kind === 'service' && calls.some(c => (c.name === 'set_price' || c.name === 'set_rates') && c.result.error === undefined)
+    && calls.every(c => READ_ONLY.has(c.name) || ['set_price', 'set_rates', 'make_poster'].includes(c.name));
+  const madeCard = () => cards.some(c => c.type === 'card' && c.card.kind === 'poster' && c.card.variant === 'rate_card');
+  if (repriced && !madeCard() && (req.photo || /rate\s*card|रेट\s*कार्ड|rate\s*list|रेट\s*लिस्ट/iu.test(req.text))) {
+    const out = runTool('make_poster', state, { rate_card: true }, ctx);
+    if (out.card) cards.splice(0, cards.length, { type: 'card', card: out.card, tool: 'make_poster' });
+  }
   // A garment order with all but one or two measurements is held, and only those are asked for.
-  const gap = state !== req.state ? missingNaap(req.state, state, req.lang) : null;
+  const gap = state !== req.state && lastHeld(req)?.kind !== 'naap' ? missingNaap(req.state, state, req.lang) : null;
   let held: Held | undefined;
   if (gap) {
     say = line('ask_naap', req.lang, { customer: gap.customer, parts: listOf(gap.missing, req.lang) });
@@ -860,9 +870,9 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   }
   say = tidy(say, want.script);
   const wrote = state !== req.state;
-  if (!wrote && !asked && /(?:^(?:saved|recorded|booked|updated|logged)[.! ]*$|\b(?:i(?:'ve| have)? (?:saved|recorded|added|logged|booked|updated)|saved it|booking confirmed|likh liya|likh li|likh diya|likh di|likh liye|darj kar diya|save kar diya|save kar di|book kar di|book ho gayi)\b|लिख लिया|दर्ज कर दिया|सेव कर दिया|नोंद केली|નોંધી લીધું|ਲਿਖ ਲਿਆ|சேமித்தேன்|నమోదు చేశాను)/iu.test(say)) {
-    guardReplaced=true;
-    say=fallback();
+  if (!wrote && !asked && CLAIM.test(say)) {
+    guardReplaced = true;
+    say = fallback();
   }
   // A change refused for a missing or clashing detail is held, not lost: the next turn gets the exact
   // call back, so her answer ("रविवार सुबह 11 बजे", "7") completes it instead of starting over.
@@ -871,12 +881,14 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     kind: refused.some(c => /clash/i.test(JSON.stringify(c.result))) ? 'clash' : 'other',
     calls: refused.map(c => ({ name: c.name, input: c.input as Record<string, unknown> })),
   };
-  if (held && !wrote) emit({ type: 'memo', text: heldMemo(held) });
+  // What is about to be read back to her travels too: if she corrects it, the next turn has every detail to call again with.
+  if (!held && wrote) held = { kind: 'draft', calls: calls.filter(c => !READ_ONLY.has(c.name) && c.result.error === undefined).map(c => ({ name: c.name, input: c.input as Record<string, unknown> })) };
+  if (held) emit({ type: 'memo', text: heldMemo(held) });
   for (const c of cards) emit(c);
   emit({ type: 'say', text: say });
   emit({ type: 'chips', chips });
   emit({ type: 'state', state, wrote });
-  return { brain: 'claude', fellBack: false, guardReplaced, calls, say, chips, state, wrote, modelCalls, guardRewrites, languageRetries, serverShow, error };
+  return { brain: 'claude', fellBack: false, guardReplaced, calls, say, chips, state, wrote, modelCalls, guardRewrites, languageRetries, serverShow: false, error };
 }
 
 export type { ToolName };

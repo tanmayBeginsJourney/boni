@@ -17,6 +17,8 @@ export function decision(text: string) {
   const word = said.replace(/[.!।,?]+$/u, '').trim();
   if (Object.values(REVIEW).some(r => r.yes.toLowerCase() === word)) return 'yes';
   if (Object.values(REVIEW).some(r => r.no.toLowerCase() === word)) return 'no';
+  // A bare spoken "हाँ" often comes back from speech-to-text as "Huh" or "Hmm".
+  if (/^(?:huh|hun+|hm+|hmm+|haa+n*|हं|हूं|हूँ|हम्म|हम)$/iu.test(word)) return 'yes';
   const words = word.split(/[\s,]+/).filter(Boolean);
   if (words.length <= 10 && !CHANGE.test(word) && (YES_WORDS.test(word) || AGREE.test(word))) return 'yes';
   if (words.length <= 4 && NO_WORDS.test(word) && !/\d/.test(word)) {
@@ -25,6 +27,26 @@ export function decision(text: string) {
     if (!rest || /^(?:जी|ji|thanks|thank you|रहने दो|अभी नहीं|abhi nahi|please)$/iu.test(rest)) return 'no';
   }
   return null;
+}
+
+/**
+ * True when her next words change what was just read back ("नहीं, तेल 180 का था", "हाँ पर 600 एडवांस था") rather
+ * than move on. Moving on to the next thing is how people agree, so that keeps the change.
+ */
+export function corrects(text: string): boolean {
+  const said = text.trim();
+  return NO_WORDS.test(said) || FIX.test(said) || (YES_WORDS.test(said) && BUT.test(said));
+}
+const FIX = /(?:\S\s+(?:nahi|nahin|नहीं|नही)\s*[,;]|\b(?:galat|wrong|instead|actually|badal (?:do|dijiye|dena)|change (?:it|that|karo|kar do))\b|गलत|ग़लत|बदल (?:दो|दीजिए|देना)|\d[\d,]*\s*(?:ka|ki|ke|rupaye|rupees|का|की|के|रुपये|रुपए)?\s*(?:tha|thi|the|था|थी|थे)(?=$|[\s,.!।]))/iu;
+const BUT = /\b(?:but|lekin|magar|balki|par|except)\b|लेकिन|मगर|बल्कि|पर\s/iu;
+
+/** What may be saved without reading it back: who she is, and a name added to her list. Easy to see, easy to change, no money in it. */
+export function needsNoCheck(before: State, after: State): boolean {
+  const { profile: was, customers: had = [], ...restBefore } = before;
+  const { profile: now, customers: has = [], ...restAfter } = after;
+  if (canonical(restBefore) !== canonical(restAfter)) return false;
+  if (was?.upi !== now?.upi || was?.hourlyRate !== now?.hourlyRate) return false;
+  return had.every(c => has.some(x => canonical(x) === canonical(c))) && has.every(c => !c.fields.length || had.some(x => canonical(x) === canonical(c)));
 }
 
 function canonical(value: unknown): string {
@@ -119,6 +141,8 @@ export function readback(before: State, after: State, lang: Lang): string {
     const sums = [r.total + ' ₹' + o.total, (old ? s.received : s.advance) + ' ₹' + o.paid,
       !o.estimate && o.status !== 'cancelled' && (left ? fill(SAY[lang].left, { amt: '₹' + left }) : s.paidUp)].filter(Boolean).join(', ');
     rows.push(head + (extra ? ', ' + extra : '') + stop + ' ' + sums);
+    // Its advance is already in the sums above.
+    if (!old) for (const e of fresh) if (e.orderId === o.id && e.kind === 'in' && e.amount === o.paid) told.add(e.id);
   }
   for (const e of before.ledger) {
     if (!retained.has(e.id)) rows.push([r.remove, e.note, '₹' + e.amount].join(' '));

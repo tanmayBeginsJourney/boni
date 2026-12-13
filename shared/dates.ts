@@ -36,7 +36,7 @@ export function weekdayKey(iso: string): (typeof WEEKDAYS)[number] {
   return WEEKDAYS[weekdayOf(iso)];
 }
 
-/** 'today' | 'tomorrow' | 'day_after' | 'mon'..'sun' (next such day, never today) | 'YYYY-MM-DD' -> 'YYYY-MM-DD', or null. */
+/** 'today' | 'tomorrow' | 'day_after' | 'mon'..'sun' (next such day, never today) | 'next_week' | 'next_fri' | '+10' (days from today) | 'YYYY-MM-DD' -> 'YYYY-MM-DD', or null. */
 export function resolveDay(day: string, today: string): string | null {
   if (typeof day !== 'string' || !isIsoDay(today)) return null;
   if (isIsoDay(day.trim())) return day.trim();
@@ -44,6 +44,15 @@ export function resolveDay(day: string, today: string): string | null {
   if (d === 'today') return today;
   if (d === 'tomorrow') return addDays(today, 1);
   if (d === 'day_after' || d === 'day_after_tomorrow' || d === 'dayafter') return addDays(today, 2);
+  if (d === 'next_week') return addDays(today, 7);
+  const later = /^(?:\+|in_)(\d{1,3})(?:_?d(?:ays?)?)?$/.exec(d);
+  if (later) return addDays(today, Number(later[1]));
+  const next = /^next_(sun|mon|tue|wed|thu|fri|sat)[a-z]*$/.exec(d);
+  if (next) {
+    // That weekday in the next calendar week, Monday first: "agle hafte shukravar".
+    const monday = addDays(today, 7 - ((weekdayOf(today) + 6) % 7));
+    return addDays(monday, (WEEKDAYS.indexOf(next[1] as (typeof WEEKDAYS)[number]) + 6) % 7);
+  }
   if (!/^[a-z]+$/.test(d)) return null;
   const i = WEEKDAYS.indexOf(d.slice(0, 3) as (typeof WEEKDAYS)[number]);
   if (i < 0) return null;

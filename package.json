@@ -12,6 +12,7 @@
     "stage": "vite build --mode stage --outDir dist-stage && tsx server/index.ts --stage",
     "test": "vitest run",
     "eval": "tsx tests/evals.ts",
+    "eval:newuser": "tsx tests/newuser.ts",
     "typecheck": "tsc --noEmit",
     "dev:api": "node --import tsx --watch server/index.ts",
     "dev:web": "vite"

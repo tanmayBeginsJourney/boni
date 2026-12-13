@@ -54,7 +54,7 @@ describe('photo, then a poster on a later turn', () => {
     ];
     const used = posterPhoto(card, undefined, thread);
     expect(used.photo).toBe(photo);
-    expect(used.card.photoMode).toBe('original');
+    expect(used.card.photoMode).toBe('enhance');
     // This turn's own attachment wins over an older one.
     const now = new Blob(['new'], { type: 'image/jpeg' });
     expect(posterPhoto(card, now, thread).photo).toBe(now);
@@ -66,10 +66,10 @@ describe('photo, then a poster on a later turn', () => {
     expect(posterPhoto(rate, undefined, thread).photo).toBeUndefined();
   });
 
-  it('keeps an explicit enhance request with her earlier photo', () => {
+  it('keeps the photo untouched when she asks for it exactly as it is', () => {
     const photo = new Blob(['jpeg'], { type: 'image/jpeg' });
-    const card = run(rita(), { item: BRIDAL, price: 200, photo_mode: 'enhance' }).card as CardOf<'poster'>;
+    const card = run(rita(), { item: BRIDAL, price: 200, photo_mode: 'original' }).card as CardOf<'poster'>;
     const used = posterPhoto(card, undefined, [{ role: 'user', image: photo }]);
-    expect(used).toMatchObject({ photo, card: { photoMode: 'enhance' } });
+    expect(used).toMatchObject({ photo, card: { photoMode: 'original' } });
   });
 });

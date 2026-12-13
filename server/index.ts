@@ -24,7 +24,7 @@ root.route('/', app);
 const stage = process.argv.includes('--stage');
 // Stage runs keep the last real poster picture per item on disk (server/image.ts).
 if (stage) process.env.SAATHI_STAGE = '1';
-const dist = stage ? './web/dist-stage' : './web/dist';
+const dist = process.env.SAATHI_DIST || (stage ? './web/dist-stage' : './web/dist');
 if (existsSync(`${dist}/index.html`)) {
   root.use('/*', serveStatic({ root: dist }));
   root.get('*', serveStatic({ path: `${dist}/index.html` }));

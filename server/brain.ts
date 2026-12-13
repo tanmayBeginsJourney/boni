@@ -5,7 +5,7 @@ import type { Chip, State, ToolName, TurnEvent, TurnRequest } from '../shared/ty
 import { chip, chipKeyOf, fallbackLine, isLine, line, type ChipKey, type LineKey } from '../shared/lines.js';
 import { PERSONAL, fill, BUSINESS, ACTIVITY } from '../shared/strings.js';
 import { customersCard } from '../shared/select.js';
-import { findItem, lastPricedItem, runTool, type Ctx } from './tools.js';
+import { findItem, lastPricedItem, runTool, skeleton, type Ctx } from './tools.js';
 
 export type Plan =
   | { kind: 'tool'; tool: ToolName; input: Record<string, unknown> }
@@ -37,6 +37,16 @@ const ONES: Record<string, number> = Object.fromEntries(
     ek: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, chah: 6, saat: 7, aath: 8, nau: 9, das: 10, dus: 10,
     bees: 20, bis: 20, tees: 30, chalis: 40, chaalis: 40, pachas: 50, pachaas: 50, sattar: 70, assi: 80, nabbe: 90,
     one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15,
+    ग्यारह: 11, बारह: 12, तेरह: 13, चौदह: 14, पंद्रह: 15, सोलह: 16, सत्रह: 17, अठारह: 18, उन्नीस: 19, इक्कीस: 21, बाईस: 22, तेईस: 23, चौबीस: 24,
+    पच्चीस: 25, छब्बीस: 26, सत्ताईस: 27, अट्ठाईस: 28, उनतीस: 29, इकतीस: 31, बत्तीस: 32, तैंतीस: 33, चौंतीस: 34, पैंतीस: 35, छत्तीस: 36, सैंतीस: 37, अड़तीस: 38,
+    उनतालीस: 39, इकतालीस: 41, बयालीस: 42, तैंतालीस: 43, चवालीस: 44, पैंतालीस: 45, छियालीस: 46, सैंतालीस: 47, अड़तालीस: 48, उनचास: 49, इक्यावन: 51, बावन: 52,
+    तिरपन: 53, चौवन: 54, पचपन: 55, छप्पन: 56, सत्तावन: 57, अट्ठावन: 58, उनसठ: 59, इकसठ: 61, बासठ: 62, तिरसठ: 63, चौंसठ: 64, पैंसठ: 65, छियासठ: 66,
+    सड़सठ: 67, अड़सठ: 68, उनहत्तर: 69, इकहत्तर: 71, बहत्तर: 72, तिहत्तर: 73, चौहत्तर: 74, पचहत्तर: 75, छिहत्तर: 76, सतहत्तर: 77, अठहत्तर: 78, उनासी: 79,
+    इक्यासी: 81, बयासी: 82, तिरासी: 83, चौरासी: 84, पचासी: 85, छियासी: 86, सत्तासी: 87, अट्ठासी: 88, नवासी: 89, इक्यानवे: 91, बानवे: 92, तिरानवे: 93, चौरानवे: 94,
+    पचानवे: 95, छियानवे: 96, सत्तानवे: 97, अट्ठानवे: 98, निन्यानवे: 99, 'पन्द्रह': 15, 'पंद्रा': 15, 'अट्ठारह': 18, 'छ': 6, 'छै': 6, 'उन्तीस': 29, 'अठाईस': 28, 'सत्ताइस': 27,
+    'बाइस': 22, 'तेइस': 23, 'ब्यालीस': 42, gyarah: 11, gyaarah: 11, barah: 12, baarah: 12, terah: 13, chaudah: 14, pandrah: 15, pandra: 15, solah: 16, satrah: 17, atharah: 18,
+    athaarah: 18, unnis: 19, unnees: 19, pachis: 25, pachchis: 25, pachees: 25, chhabbis: 26, attais: 28, tis: 30, battis: 32, paintis: 35, chhattis: 36, chattis: 36, adtis: 38,
+    artis: 38, bayalis: 42, paintalis: 45, thirteen: 13, fourteen: 14, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
     twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
   }).map(([k, v]) => [norm(k), v]),
 );
@@ -143,13 +153,18 @@ function elements(toks: Tok[]): El[] {
   return els;
 }
 
+/** Her words in order with each number, spoken or written, as one entry: "पंद्रह सौ पेटीएम" is 1500, पेटीएम. */
+export function numbersAndWords(text: string): (number | string)[] {
+  return elements(tokenize(text)).map((e) => (isNum(e) ? e.num : e.w));
+}
+
 /** Every number in the text, spoken or written: "ढाई सौ का तेल" -> [250]. Also used by the guard. */
 export function spokenNumbers(text: string): number[] {
   return elements(tokenize(text)).filter(isNum).map((e) => e.num);
 }
 
 // ---------------------------------------------------------------------- lexicon
-const MADE = set('बने बनी बना बनाए बनाये बनाई बनते तैयार निकले bane bani banaye banae banaya made makes yields');
+const MADE = set('बने बनी बना बनाया बनाए बनाये बनाई बनते तैयार निकले bane bani banaye banae banaya made makes yields');
 const HOURS = set('घंटे घंटा घंटों घण्टे ghante ghanta ghanton hours hour hrs hr');
 const ADVANCE = set('एडवांस अडवांस एडवान्स पेशगी बयाना advance adv peshgi bayana');
 const TOTALW = set('कुल टोटल total kul');
@@ -190,6 +205,10 @@ const WHO = set('कौन किस किसका किसके किस�
 const OWED = set('बाकी बकाया उधार baki baaki bakaya udhar udhaar owes owe owed pending');
 const LISTW = set('सूची लिस्ट कार्ड list card suchi');
 const WEEK = set('हफ्ता हफ्ते सप्ताह hafta hafte week');
+/** "आज कौन से सूट देने हैं?": which jobs go out today. Answered from her orders, never from the model's memory. */
+export const asksDueToday = (text: string) =>
+  text.trim().split(/\s+/).length <= 9 && !/\d|[०-९]/.test(text) && /(?:^|\s)(?:आज|aaj|aj|today)(?=$|[\s,])/iu.test(text) &&
+  /(?:कौन|क्या|किस|कितने|kaun|kon|kya|kis|kitne|which|what)/iu.test(text) && /(?:देने|देना|देनी|डिलीवर|dene|dena|deni|deliver|due)/iu.test(text);
 const WORKW = set('काम kaam work ऑर्डर आर्डर order orders');
 // Small talk the parser can answer without a model: a greeting, thanks, who are you, a tired remark.
 const HELLO = set('नमस्ते नमस्कार हेलो हैलो हाय प्रणाम राम जी साथी hello hi hey namaste namaskar namaskaar pranam ram ji saathi sathi good morning evening வணக்கம் నమస్తే નમસ્તે ਸਤ ਸ੍ਰੀ ਅਕਾਲ ਨਮਸਤੇ sat sri akal');
@@ -272,8 +291,43 @@ function parseCost(text: string, state: State, over: { units?: number; unit?: st
   return { kind: 'tool', tool: 'price_batch', input: { item, unit: u, units, lines, hours } };
 }
 
+/** "सुबह ग्यारह बजे", "साढ़े पाँच बजे": the hour in words, as speech-to-text often writes it, in digits. */
+function hourInDigits(text: string): string {
+  return text.replace(/(?:(\S+)\s+)?(\S+)\s+(बजे|बजकर|baje|o'?clock)/giu, (all: string, before: string | undefined, hour: string, mark: string) => {
+    const w = norm(hour);
+    const half = FRAC[w];
+    if (half !== undefined) return `${before ? before + ' ' : ''}${Math.floor(half)}:30 ${mark}`;
+    const h = /^\d{1,2}$/.test(w) ? Number(w) : ONES[w];
+    if (h === undefined || h > 12) return all;
+    const off = before === undefined ? undefined : OFFSET[norm(before)];
+    if (off === undefined) return `${before ? before + ' ' : ''}${h} ${mark}`;
+    const mins = h * 60 + off * 60;
+    return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')} ${mark}`;
+  });
+}
+
+/**
+ * "नहीं, तेल 180 का था": one amount put right in the cost list she gave just before. The whole list with only that
+ * amount changed, or null when the words are anything else.
+ */
+export function correctedCost(req: Pick<TurnRequest, 'text' | 'state' | 'history' | 'lang'>): Record<string, unknown> | null {
+  const els = elements(tokenize(req.text));
+  const nums = els.filter(isNum);
+  if (nums.length !== 1 || els.length > 9) return null;
+  const before = req.history.filter((m) => m.role === 'user').at(-1);
+  if (!before) return null;
+  const p = plan({ text: before.text, state: req.state, history: [], lang: req.lang });
+  if (p.kind !== 'tool' || p.tool !== 'price_batch' || !p.input.hours || !p.input.units) return null;
+  const lines = p.input.lines as { label: string; amount: number }[];
+  const words = els.filter(isWord).map((e) => skeleton(e.w));
+  const hit = lines.filter((l) => words.includes(skeleton(l.label)));
+  const rest = els.filter((e) => isWord(e) && !STOP.has(e.w) && !NO.has(e.w) && skeleton(e.w) !== (hit[0] && skeleton(hit[0].label)) && !/^(?:tha|thi|the|था|थी|थे|hai|है|nahi|nahin|नहीं|galat|गलत|sahi|सही|karo|kar|do|कर|दो|करो|hoga|होगा|wala|arre|अरे|sorry|matlab|मतलब|ji|जी)$/iu.test(e.w));
+  if (hit.length !== 1 || rest.length) return null;
+  return { ...p.input, lines: lines.map((l) => (l === hit[0] ? { ...l, amount: nums[0].num } : l)) };
+}
+
 export function extractTime(text: string): { time?: string; rest: string } {
-  const t = asciiDigits(text);
+  const t = hourInDigits(asciiDigits(text));
   const m =
     /(\d{1,2})(?::(\d{2}))?\s*(बजे|baje|बजकर|o'?clock|pm|am|p\.m\.|a\.m\.)/i.exec(t) ?? /(?:^|\s)(\d{1,2}):(\d{2})(?=\s|,|$)()/.exec(t);
   if (!m) return { rest: text };
@@ -306,6 +360,21 @@ function cleanName(words: { w: string; raw: string }[]): string {
   return kept.map((x) => x.raw).join(' ');
 }
 
+/** The item she named, in whichever script she said it, and her words without it. */
+function itemIn(text: string, state: State): { item: State['items'][number]; rest: string } | null {
+  const words = text.trim().split(/\s+/);
+  const bare = words.map((w) => w.replace(/[,.!?।]+$/u, ''));
+  for (const item of state.items.slice().sort((a, b) => b.name.length - a.name.length)) {
+    const n = item.name.trim().split(/\s+/).length;
+    const sk = skeleton(item.name);
+    for (let i = 0; i + n <= words.length; i++) {
+      const said = bare.slice(i, i + n).join(' ');
+      if (norm(said) === norm(item.name) || (sk.length >= 2 && skeleton(said) === sk)) return { item, rest: [...words.slice(0, i), ...words.slice(i + n)].join(' ') };
+    }
+  }
+  return null;
+}
+
 function parseOrder(text: string, state: State): Plan | null {
   const duration = state.profile?.kind === 'service' && /(\d+(?:\.\d+)?|one|two|ek|do|एक|दो)\s*(?:hours?|hrs?|ghante|ghanta|घंटे|घंटा)/iu.exec(asciiDigits(text));
   const { time, rest } = extractTime(duration ? asciiDigits(text).replace(duration[0], ' ') : text);
@@ -313,13 +382,11 @@ function parseOrder(text: string, state: State): Plan | null {
   const firstNum = els.findIndex(isNum);
   const firstSeg = els.length ? els[0].seg : 0;
   const head = els.filter((e, i) => (firstNum < 0 || i < firstNum) && e.seg === firstSeg && isWord(e)) as { w: string; raw: string; seg: number }[];
-  const service = time && state.profile?.kind === 'service'
-    ? state.items.filter(i => norm(rest).includes(norm(i.name))).sort((a, b) => b.name.length - a.name.length)[0]
-    : undefined;
-  const start = service ? norm(rest).indexOf(norm(service.name)) : -1;
+  const found = state.profile?.kind === 'service' ? itemIn(rest, state) : null;
+  const service = time ? found : null;
   const customer = service
-    ? cleanName(elements(tokenize(rest.slice(0, start) + ' ' + rest.slice(start + service.name.length))).filter(isWord)
-      .filter(e => !/^(shaam|sham|subah|morning|evening|cash|upi|nakad|नकद|यूपीआई)$/i.test(e.w)))
+    ? cleanName(elements(tokenize(service.rest)).filter(isWord)
+      .filter(e => !/^(shaam|sham|subah|dopahar|raat|morning|evening|cash|upi|nakad|नकद|यूपीआई|mila|mile|diya|diye|मिला|मिले|दिया|दिए)$/i.test(e.w)))
     : cleanName(head);
   if (!customer) return null;
   let qty: number | undefined;
@@ -343,7 +410,7 @@ function parseOrder(text: string, state: State): Plan | null {
   }
   const dayEl = els.find((e) => isWord(e) && DAYS[e.w]) as { w: string } | undefined;
   const low = norm(rest);
-  const named = state.items.filter((i) => low.includes(norm(i.name))).sort((a, b) => b.name.length - a.name.length)[0];
+  const named = found?.item ?? state.items.filter((i) => low.includes(norm(i.name))).sort((a, b) => b.name.length - a.name.length)[0];
   const tail = els.filter((e) => isWord(e) && e.seg !== firstSeg && !STOP.has(e.w) && !DAYS[e.w] && !ADVANCE.has(e.w)) as { raw: string }[];
   const item = named ?? unitItem(state, unitWord) ?? tail.map((t) => findItem(state, t.raw)).find(Boolean) ?? (state.items.length === 1 ? state.items[0] : null);
   return {
@@ -375,6 +442,8 @@ function parsePayment(text: string, state: State): Plan | null {
   const amount = els.find(isNum)?.num;
   const full = amount === undefined && words.some((x) => FULL.has(x.w));
   if (amount === undefined && !full) return null;
+  // "ek kurte ka order kar diya" holds a one and a "diya", and is no payment of ₹1.
+  if (amount !== undefined && amount < 10 && !/₹|\brs\b|rupa?[iy]|rupee|रुप|रु\./iu.test(text)) return null;
   const idx = (pred: (w: string) => boolean) => els.findIndex((e) => isWord(e) && pred(e.w));
   let nameEls: El[] = [];
   const ne = idx((w) => NE.has(w));
@@ -478,6 +547,10 @@ export function plan(req: Pick<TurnRequest, 'text' | 'state' | 'history' | 'lang
   }
   const rate = phrase.match(/^(.{1,60}?)\s+(?:ka rate|ki keemat|का रेट|की कीमत|rate|price)\s+₹?\s*(\d+)$/i);
   if(rate) return tool('set_price',{item:rate[1],price:Number(rate[2])});
+  // "Facial 350 kar do": a new price for something on her list.
+  const reprice = phrase.match(/^(.{2,40}?)\s+(?:(?:ka|ki|का|की)\s+(?:rate|daam|price|रेट|दाम)\s+)?₹?\s*(\d{1,6})\s*(?:rupaye|rupees|रुपये|रुपए)?\s*(?:kar\s*do|kar\s*dijiye|kar\s*dena|karo|rakho|rakh\s*do|कर\s*दो|कर\s*दीजिए|कर\s*देना|करो|रखो|रख\s*दो)(?=$|[\s,.।])/iu);
+  const onList = reprice && !req.photo ? itemIn(reprice[1], state) : null;
+  if (reprice && onList && !onList.rest.trim()) return tool('set_price', { item: onList.item.name, price: Number(reprice[2]) });
   if (state.profile && /^(talk normally,? yaar|casual|tum se baat karo|तुम से बात करो)$/i.test(phrase)) return tool('save_profile',{tone:'casual'});
   if (state.profile && /^(aap se baat karo|आप से बात करो|respectful)$/i.test(phrase)) return tool('save_profile',{tone:'respectful'});
   if (state.profile && /^[a-z0-9._-]+@[a-z]{2,}$/i.test(phrase)) return tool('save_profile',{upi:phrase});

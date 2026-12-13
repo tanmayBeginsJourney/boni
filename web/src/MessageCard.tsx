@@ -38,13 +38,15 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
   const st=useStore(), {profile,s,lang,today}=ctx;
   const target:Card|null=show.kind==='help'?null:show;
   const say=(t:string)=>display(t,lang,assistant(profile,st.contact,st.lang));
-  const [rendered,setRendered]=useState<{key:string;files:File[]}|null>(null);
+  const [rendered,setRendered]=useState<{key:string;same?:string;files:File[]}|null>(null);
   const posterCard: CardOf<'poster'> | null =
     show?.kind === 'poster' ? show : target?.kind === 'poster' ? target : null;
   const original = st.made.find(m => m.card === posterCard);
   const art = original ? st.art[artKey(original.card, original.photoId)] : undefined;
   const posterPhoto = art instanceof Blob ? art : original?.photo ?? null;
-  const waitingForArt = posterCard?.variant === 'product' && art === 'wait';
+  // With her own photo the poster is on screen at once and the cleaned-up picture replaces it; without one there is nothing to show yet.
+  const improving = posterCard?.variant === 'product' && art === 'wait' && !!original?.photo;
+  const waitingForArt = posterCard?.variant === 'product' && art === 'wait' && !original?.photo;
 
 
   // A product poster on screen asks for its photo once; the answer is kept for the session.
@@ -57,9 +59,11 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
     show?.kind === 'message' && show.amount ? {name:show.to,updated:st.today,fields:[{label:profile?.name ?? 'Boni',value:show.text}]} :
     show?.kind === 'report' && show.image ? {name:show.title,updated:show.date,fields:show.rows} : null,[show,st.today,profile,s]);
   const posterKey = JSON.stringify([details, original?.key, st.lang, profile, !!posterPhoto, art instanceof Blob]);
-  const previews = rendered?.key === posterKey ? rendered.files : [];
+  // The same poster with a better photo keeps the old picture up until the new one is drawn.
+  const same = original ? JSON.stringify([original.key, st.lang, profile]) : undefined;
+  const previews = rendered && (rendered.key === posterKey || (same && rendered.same === same)) ? rendered.files : [];
   useEffect(() => {
-    setRendered(null);
+    setRendered(r => same && r?.same === same ? r : null);
     let active = true;
     if (details) {
       drawDetails({...details,name:say(details.name),fields:details.fields.map(f=>({label:say(f.label),value:say(f.value)}))}, st.lang, show?.kind==='message' && show.amount && profile ? {profile, amount:show.amount} : undefined).then(blob => {
@@ -73,7 +77,7 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
       const blob = await drawPoster({...page,title:say(page.title),lines:page.lines.map(say),items:page.items?.map(i=>({...i,name:say(i.name)}))}, profile ?? NO_PROFILE, st.lang, posterPhoto);
       return new File([blob], pages.length === 1 ? FILE_NAME : 'boni-' + (i + 1) + '.png', { type: 'image/png' });
     })).then(files => {
-      if (active) setRendered({ key: posterKey, files });
+      if (active) setRendered({ key: posterKey, same, files });
     }).catch(() => { if (active) setNote('turn'); });
     return () => { active = false; };
   }, [details, posterCard, posterKey, posterPhoto, waitingForArt]);
@@ -109,7 +113,7 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
   function row(label:string,value:ReactNode,tag?:boolean){
     rows.push(<div className="bn-card__row" key={rows.length}><span>{say(label)}</span><span className="bn-card__val">{typeof value==='string'?say(value):value}{tag!==undefined&&chip(tag)}</span></div>);
   }
-  let head='',subject='',sub='',note='',total:ReactNode=null;
+  let batch=0,head='',subject='',sub='',note='',total:ReactNode=null;
   function sum(label:string,n:number,tag?:boolean){
     total=<div className={'bn-card__total'+(tag===false?' bn-card__total--paid':'')}>{tag===undefined?<span className="bn-card__total-label">{say(label)}</span>:chip(tag)}<span className="bn-amount">{cash(n)}</span></div>;
   }
@@ -139,11 +143,12 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
       if(show.kind==='price'){
         const sheet=i.sheet;
         if(sheet) {sub=sheet.units+' '+i.unit;sheet.lines.forEach(l=>row(l.label,cash(l.amount)))}
-        if(i.unitCost!=null){row(title('एक का खर्च','Unit cost'),cash(i.unitCost));note=title('बचे','Earnings')+', '+cash(show.profitPerUnit)}
+        if(i.unitCost!=null){row(title('एक का खर्च','Unit cost'),cash(i.unitCost));note=title('बचे','Earnings')+', '+cash(show.profitPerUnit)+(i.unit?' / '+say(i.unit):'');batch=show.batchProfit}
       }else{
         row(s.material,cash(show.material));row(s.travel,cash(show.travel));row(show.hours+' × '+cash(show.hourlyRate),show.difficulty);
       }
-      sum(s.price,i.price);break;
+      sum(s.price,i.price);
+      if(batch>0)note+=', '+title('पूरे बैच पर बचे','whole batch')+' '+cash(batch);break;
     }
     case 'report':
       head=show.title;sub=when(show.date,lang);show.rows.forEach(r=>row(r.label,r.value));
@@ -165,7 +170,7 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
       [...show.due,...show.upcoming].forEach(o=>row(name(o.customer)+', '+o.item,[o.due!==today&&when(o.due,lang,today),o.time&&hour(o.time,lang),balanceOf(o)?cash(balanceOf(o)):null].filter(Boolean).join(', ')));
       if(!rows.length)note=s.emptyToday;break;
     case 'message':head=title('भेजने के लिए','Message');subject=name(show.to);note=show.text;break;
-    case 'poster':head=title('पोस्टर तैयार है','Poster ready');if(!previews.length){subject=show.title;note=show.lines.join(' ')}break;
+    case 'poster':head=waitingForArt||improving?title('पोस्टर बन रहा है','Making your poster'):show.variant==='rate_card'?title('रेट कार्ड','Rate card'):title('पोस्टर तैयार है','Poster ready');if(!previews.length){subject=show.title;note=show.lines.join(' ')}break;
     case 'links':
       head=show.query;
       for(const l of [...(show.results??[]),{title:'YouTube',url:show.youtube},{title:s.links.images,url:show.images}]){
@@ -185,7 +190,7 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
       {sub&&<div className="bn-card__when">{say(sub)}</div>}
       {rows}{total}{note&&<p className="bn-card__note">{say(note)}</p>}
       {show.kind==='poster' && !waitingForArt && previews.map((file,i)=><button className="preview" disabled={!canSend} key={i} onClick={()=>void share(file)}><ChatImage file={file} label={say(show.title)}/>{previews.length>1&&<span>{forward} {i+1}/{previews.length}</span>}</button>)}
-      {waitingForArt&&<div className="bn-live"><i/><i/><i/><i/></div>}
+      {(waitingForArt||improving)&&<div className="bn-live"><i/><i/><i/><i/></div>}
       {show.kind==='message' && show.amount && previews[0] && <ChatImage file={previews[0]} label="UPI"/>}
     </div>
   </div>

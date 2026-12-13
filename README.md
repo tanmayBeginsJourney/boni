@@ -49,11 +49,11 @@ It understands and speaks Hinglish (the default), शुद्ध हिंद�
 The model decides what to do; code does the sums and the saving.
 
 - **Twenty-two tools** (`server/tools.ts`) hold all pricing, dates, orders, payments and ledger logic as pure functions. The model never adds, multiplies or resolves "Saturday" itself. A `calculate` tool covers every other what-if.
-- **A natural readback before saving.** Every change is read back as one or two spoken sentences ("₹500 nakad aur ₹1,500 UPI mile, kul ₹2,000. Kavita ji ka hisaab barabar. Sahi hai?"). A spoken *haan / theek hai / likh do* saves it; a correction ("nahi, tel 180 ka tha") goes back to the assistant. The readback stays open for ten minutes.
+- **A natural readback before saving.** Orders, prices and money are read back as one or two spoken sentences ("₹500 nakad aur ₹1,500 UPI mile, kul ₹2,000. Kavita ji ka hisaab barabar. Sahi hai?"). A spoken *haan / theek hai / likh do* saves it, and so does simply moving on to the next thing; a correction ("nahi, tel 180 ka tha") goes back to the assistant with every detail. Her own name, town and work are saved as she says them.
 - **Held answers.** A clash or a missing detail holds the change and asks only for that. Her short answer ("Ravivaar 11 baje", "7") completes it in code, without asking the model to remember (`server/held.ts`).
 - **Measurements.** A suit or blouse order with all but one or two measurements asks for just those (`shared/naap.ts`).
-- **No claimed saves.** If the model says a booking, payment or price is done without saving it, the rule parser runs the change, or asks what is missing. A reply that claims a save that did not happen is replaced.
-- **A number guard** (`server/agent.ts`) checks each reply. A rupee figure that did not come from a tool result, her shop's state or her own words sends the reply back to be rewritten.
+- **No claimed saves.** If the model says something is done without saving it, the reply goes back to it to be saved. Fixed rules never answer in the model's place; they only run when there is no model.
+- **A number guard** (`server/agent.ts`) checks each reply. A rupee figure that is not in a tool result, her shop's state or her own words, or one correct sum away from them, sends the reply back.
 - **Undo.** Every turn that writes keeps the previous state, restored by one tap or by saying it was wrong.
 
 ## Run it
@@ -162,16 +162,17 @@ The turn lifecycle, every tool and the design decisions are in [docs/ARCHITECTUR
 ## Tests
 
 ```
-npm test          # 211 tests: pricing, tools, readbacks, held answers, measurements, payments, posters, parser, guard, speech text
+npm test          # 241 tests: pricing, onboarding, tools, readbacks, held answers, measurements, payments, posters, parser, guard, speech text
 npm run eval      # needs ANTHROPIC_API_KEY: 60 spoken sentences through the real model
+npm run eval:newuser  # needs ANTHROPIC_API_KEY: five whole chats with new owners, through the app's own browser code
 npm run typecheck
 ```
 
-The eval checks which tool was called and with what arguments, the reply's script and length, and latency, across eight languages. Last full run: 59 of 60 passing, median turn 1.8 seconds, longest 3.6. The model is not deterministic, so runs vary by a line or two.
+The eval checks which tool was called and with what arguments, the reply's script and length, and latency, across eight languages. Last full run: 57 of 60 passing, median turn 2.6 seconds, longest 7.4. The new-owner chats wander, skip the confirmation and repeat themselves; in the last runs about one chat in forty still ended with a detail wrong or missing. The model is not deterministic, so runs vary by a line or two.
 
 ## Known limits
 
-- The model occasionally skips a tool call. The rule parser catches bookings, payments and price changes; other skips are caught by the reply guards, not all of them.
+- The model occasionally skips a tool call. A reply that claims a save is caught; a plain missed detail is picked up on a later turn, not always.
 - Hinglish screens convert stored Hindi words to Latin letters with a word list; an uncommon word can come out spelled oddly.
 - iPhones do not let web pages vibrate, so the mic's buzz is Android only.
 - A page cannot tell Wispr Flow from a large paste; the interface makes no provider attribution.

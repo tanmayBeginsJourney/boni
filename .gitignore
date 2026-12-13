@@ -8,3 +8,4 @@ web/dist-stage
 *.zip
 saathi-master-prompt.md
 .stage-cache/
+web/dist-dev

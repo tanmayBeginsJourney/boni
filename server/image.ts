@@ -7,6 +7,7 @@ const OPENROUTER = 'https://openrouter.ai/api/v1/chat/completions';
 
 export const hasImageKey = () => Boolean(process.env.OPENROUTER_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim());
 
+import { skeleton } from './tools.js';
 import type { PosterImageRequest } from '../shared/types.js';
 export type { PosterImageRequest };
 export type PosterImage = { mime: string; data: string };
@@ -32,11 +33,11 @@ function prompt(req: PosterImageRequest): string {
       req.style === 'studio' ? 'Premium product photograph, soft studio side light, charcoal backdrop, ' :
       'Square-on product photograph, natural daylight from a window, clean warm off-white backdrop, ') +
     'soft real shadow, appetising and honest, no text, no labels, no logos, no hands, no props that are not part of the product. ' +
-    'Portrait framing with the product filling most of the frame. ' + variation();
+    'Landscape 3:2 framing, the whole product visible from top to base, centred, with a little space around it. ';
   return req.photo
     ? `This is a phone photo of ${subject}. Keep the exact same product, its real colours, shape and container. ` +
-        `Remove the cluttered background and relight it as a clean product photo. ${look}`
-    : `A photo of homemade ${subject} as it is really sold in India. ${look}`;
+        `Do not redraw it, change the camera angle, or add or remove items. Replace the cluttered background and relight it as a clean product photo. ${look}`
+    : `A photo of homemade ${subject} as it is really sold in India. ${look}${variation()}`;
 }
 
 async function viaOpenRouter(key: string, req: PosterImageRequest): Promise<PosterImage | null> {
@@ -93,7 +94,7 @@ async function generate(req: PosterImageRequest): Promise<PosterImage | null> {
         console.error(`[saathi] poster image FAILED via openrouter: ${err instanceof Error ? err.message : 'network error'}`);
         return null;
       });
-      if (result || !gemini || req.photo) return result;
+      if (result || !gemini) return result;
     }
     if (gemini) return await viaGemini(gemini, req);
     return null;
@@ -107,11 +108,12 @@ async function generate(req: PosterImageRequest): Promise<PosterImage | null> {
 // If a later call fails or is slow, that earlier real picture is served instead of an empty poster.
 // The live server has no disk and never uses this.
 const STAGE_DIR = '.stage-cache/posters';
-const SLOW_MS = 25_000;
+const SLOW_MS = 14_000;
 
+/** One file per item: the model picks a new style each time, and any real picture of the item beats none. */
 async function stageFile(req: PosterImageRequest): Promise<string> {
   const { createHash } = await import('node:crypto');
-  const key = createHash('sha1').update([req.item.trim(), req.style ?? '', req.photo ? 'photo' : ''].join('|')).digest('hex').slice(0, 16);
+  const key = createHash('sha1').update(skeleton(req.item) || req.item.trim()).digest('hex').slice(0, 16);
   return `${STAGE_DIR}/${key}.json`;
 }
 
@@ -121,12 +123,14 @@ export async function posterImage(req: PosterImageRequest): Promise<PosterImage 
   const started = Date.now();
   const fs = await import('node:fs/promises');
   const file = await stageFile(req).catch(() => '');
-  const fresh = await Promise.race([generate(req), new Promise<null>(r => setTimeout(() => r(null), SLOW_MS))]);
+  const kept = file ? await fs.readFile(file, 'utf8').then(t => JSON.parse(t) as PosterImage).catch(() => null) : null;
+  const making = generate(req);
+  // With an earlier picture in hand there is no reason to keep her waiting; without one, wait for the model.
+  const fresh = await (kept ? Promise.race([making, new Promise<null>(r => setTimeout(() => r(null), SLOW_MS))]) : making);
   if (fresh && file) {
     await fs.mkdir(STAGE_DIR, { recursive: true }).then(() => fs.writeFile(file, JSON.stringify(fresh))).catch(() => {});
     return fresh;
   }
-  const kept = file ? await fs.readFile(file, 'utf8').then(t => JSON.parse(t) as PosterImage).catch(() => null) : null;
   if (kept) {
     console.warn(`[saathi] poster image: served the last real picture for "${req.item}"`);
     const wait = 5000 - (Date.now() - started);

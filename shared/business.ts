@@ -86,7 +86,7 @@ export function notices(state: State, day: string, time: string, lang: Lang, log
       // A job to hand over reads as a sentence ("शर्मा जी का सूट 2 दिन में देना है"); an appointment keeps day, name, time.
       const when = days === 2 ? fill(say.inDays, { n: 2 }) : formatDay(o.due, lang, day);
       const text = o.time ? formatDay(o.due, lang, day) + ', ' + base
-        : fill(say.give, { who: o.customer, item: o.item, when: lang === 'en' ? when.toLowerCase() : when });
+        : fill(say.give, { who: o.customer, item: o.item, when: lang === 'en' || lang === 'hl' ? when.toLowerCase() : when });
       push(days === 0 ? 0 : 2, ['job',o.id,o.due,o.time,o.qty,amount].join('/'),
         text + (amount ? say.stop + fill(say.left, { amt: money(amount) }) : ''),o.time ? {orderId:o.id}:{});
     }
@@ -103,10 +103,11 @@ export function notices(state: State, day: string, time: string, lang: Lang, log
   for (const f of state.festivals ?? []) if (diffDays(f.day,day) === 10) push(3, 'festival/' + f.day, fill(say.festival, { name: f.name, day: formatDay(f.day, lang) }) + say.stop + b.setup);
   const m = monthTotals(state,day);
   if (m.in > 0 && m.out > m.in * .8) push(4, 'costs/' + day.slice(0,7), fill(say.spent, { amt: money(m.out) }) + say.stop + b.setup);
-  // The weekly bill goes out on her billing day: from 17:00, or earlier once every job she took that day is paid.
+  // The weekly bill goes out on her billing day: from 17:00, or earlier once every job she took
+  // that day is paid. With `plain` (the stage build) only the second, so it never shows before the shop's own jobs are done.
   const todays = state.orders.filter(o => !o.opening && o.status !== 'cancelled' && o.created === day);
   const settled = todays.length > 0 && todays.every(o => balanceOf(o) === 0);
-  if (weekdayOf(day) === (state.profile?.billDay ?? 0) && (time >= '17:00' || settled)) {
+  if (weekdayOf(day) === (state.profile?.billDay ?? 0) && (settled || (!plain && time >= '17:00'))) {
     const w = weekly(state, day);
     push(settled ? 0 : 3, 'week/' + day + '/' + w.jobs, fill(say.week, { n: w.jobs, got: money(w.income), net: money(w.net) }) + (w.fee ? say.stop + (plain ? fill(say.pay, { amt: money(w.fee) }) : b.fee + ' ' + money(w.fee)) : ''),{fee:w.fee});
   }

@@ -80,3 +80,13 @@ describe('day words as speech-to-text and Hinglish typing spell them', () => {
     expect(dayWord('रविवार सुबह')).toBe('sun');
   });
 });
+
+it('leaves anything beyond the bare answer to the model', () => {
+  const held = { kind: 'clash' as const, calls: [{ name: 'add_order', input: { customer: 'नेहा', day: 'sat', time: '18:00' } }] };
+  expect(fillHeld(held, 'kal 5 baje Meera ka facial')).toBeNull();
+  expect(fillHeld(held, 'nahi, Ravivaar 11 baje Neha ko mana kar do')).toBeNull();
+  expect(fillHeld(held, 'Ravivaar subah 11 baje')![0].input).toMatchObject({ day: 'sun', time: '11:00' });
+  const naap = { kind: 'naap' as const, missing: ['गला'], calls: [{ name: 'customer_details', input: { customer: 'मीना जी', fields: [] } }] };
+  expect(fillHeld(naap, 'gala 7 hai')).not.toBeNull();
+  expect(fillHeld(naap, '7 log aa rahe hain')).toBeNull();
+});

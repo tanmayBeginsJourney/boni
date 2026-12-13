@@ -6,7 +6,7 @@ import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, State, ToolNa
 import { seedShop, SHOPS, type ShopKey } from '../../shared/seed.js';
 import { line, fallbackLine } from '../../shared/lines.js';
 import { changes, describeActivity, type Activity } from '../../shared/activity.js';
-import { decision, readback } from '../../shared/review.js';
+import { corrects, decision, needsNoCheck, readback } from '../../shared/review.js';
 import { addDays } from '../../shared/dates.js';
 import { monthlyJobs, notices, type Notice, type NoticeLog } from '../../shared/business.js';
 import { OPTIONS, PERSONAL, BUSINESS, REVIEW, STRINGS } from '../../shared/strings.js';
@@ -239,7 +239,7 @@ function restoreChat() {
 function remember(text: string, answer: string, image?: Blob, poster?: CardOf<'poster'>, turn?:Draft) {
   const stamp={day:S.today,time:localTime()};
   const thread: Store['thread'] = [...S.thread.slice(-22), { ...stamp,role: 'user', text, image, via:turn?.via,duration:turn?.duration }, { ...stamp,role: 'assistant', text: answer, eventId:turn && turn.base!==S.data?S.activity.at(-1)?.id:undefined,poster, card:turn?.card }];
-  const modelHistory: TurnRequest['history'] = [...S.modelHistory.slice(-10), { role: 'user', text }, { role: 'assistant', text: turn?.memo ? answer + '\n' + turn.memo : answer }];
+  const modelHistory: TurnRequest['history'] = [...S.modelHistory.slice(-22), { role: 'user', text }, { role: 'assistant', text: turn?.memo ? answer + '\n' + turn.memo : answer }];
   if(turn?.clip) recordings.set(thread[thread.length-2],turn.clip);
   set({ thread, modelHistory, currentImage: image });
   saveChat();
@@ -638,7 +638,7 @@ const noticed = new Set<string>();
 function newNotices(data: State): Notice[] {
   let log: NoticeLog = {};
   if (!S.practice) try { log = JSON.parse(read('saathi_notices') || '{}') || {}; } catch {}
-  return notices(data, S.today, S.practice ? '08:00' : localTime(), S.lang, log, STAGE).filter(n => !noticed.has(n.id));
+  return notices(data, S.today, S.practice ? '08:00' : localTime(), S.lang, log, STAGE).filter(n => n.id.startsWith('week/') && !noticed.has(n.id));
 }
 
 export function shownNotices() {
@@ -693,12 +693,13 @@ function publish(turn: Draft, wrote: boolean) {
   }
   if (wrote && !commit(data)) return storageError();
   const p = PERSONAL[S.lang];
-  if (!turn.base.profile && data.profile && wrote && !data.items.length && !data.orders.length) {
+  // Only the keyless parser needs a next question written for it; the model asks its own.
+  if (S.brain === 'demo' && !turn.base.profile && data.profile?.work && wrote && !data.items.length && !data.orders.length) {
     const profile=data.profile;
     const question=profile.repeat?p.monthly:/repair|electric|plumb|मरम्मत/i.test(profile.work)?p.visit:profile.kind==='service'||profile.schedule==='slot'?p.rate:p.batch;
-    answer = profile.name+' · '+profile.work+'. '+question;
+    answer = line('welcome', S.lang, { name: profile.name }, text)+' '+question;
   }
-  if (card?.kind==='poster' && data.profile && !data.profile.upi && !S.practice && !read('saathi_upi_prompt')) {
+  if (card?.kind==='poster' && data.profile && !data.profile.upi && !S.practice && !STAGE && !read('saathi_upi_prompt')) {
     answer += ' '+p.upi;
     write('saathi_upi_prompt','1');
   }
@@ -722,9 +723,26 @@ function publish(turn: Draft, wrote: boolean) {
     me: text,
   });
   lastChipKey = labels;
-  remember(text, answer, turn.attachment, card?.kind === 'poster' ? card : undefined,{...turn,card});
+  // A saved change needs no memo; one held for an answer does.
+  remember(text, answer, turn.attachment, card?.kind === 'poster' ? card : undefined,{...turn,card,memo:wrote?undefined:turn.memo});
   reply(answer);
   return true;
+}
+
+const JUST_PHOTO = /^(?:(?:ye|yeh|yah|isko|ise|is|iska|iski|meri|mera|apni|ye wali|ये|यह|इसको|इसे|इस|इसका|मेरी|मेरा|this|my|use|here|put|the|is|it|lo|lijiye|लो|लीजिए|wali|वाली|rahi|raha|रही|रहा|photo|foto|picture|pic|फ़ोटो|फोटो|तस्वीर|laga|lagao|lagaiye|lagana|daal|daalo|dalo|लगा|लगाओ|लगाइए|डाल|डालो|do|दो|dijiye|दीजिए|(?:poster|पोस्टर)\s+(?:par|pe|mein|me|में|पर|पे)|hai|है|wala|वाला)(?:[\s,.!।]+|$))+$/iu;
+
+/**
+ * "इसका पोस्टर बना दो", then the photo: the poster just made is drawn again with her picture on it at once, and the
+ * image model's cleaned-up version takes its place when it arrives. If that fails her own photo stays.
+ */
+function photoForPoster(text: string, via: Via, duration?: number, clip?: Blob): boolean {
+  const photo = S.pending?.blob;
+  const last = S.thread.at(-1)?.poster;
+  if (!photo || last?.variant !== 'product' || !(text === STRINGS[S.lang].photo || JUST_PHOTO.test(text))) return false;
+  const card: CardOf<'poster'> = { ...last, photoMode: 'enhance' };
+  const answer = line('poster', S.lang, {}, text);
+  set({ pending: null });
+  return publish({ via, duration, clip, attachment: photo, base: S.data, data: S.data, text, answer, chips: [], card, expires: 0, day: S.practice ? S.today : localDay() }, false);
 }
 
 export async function send(raw: string, via: Via, duration?:number,clip?:Blob): Promise<boolean> {
@@ -750,10 +768,22 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
       if (choice === 'yes' && pending.base === S.data && today === pending.day && Date.now() < pending.expires) {
         return publish(pending, true);
       }
+      // What she said no to stays in the conversation, so "तेल 180 का था" after a pause still has its list.
+      set({ modelHistory: [...S.modelHistory.slice(-22), { role: 'user', text: pending.text }, { role: 'assistant', text: readback(pending.base, pending.data, S.lang) + ' ' + REVIEW[S.lang].cancelled + (pending.memo ? '\n' + pending.memo : '') }] });
       reply(REVIEW[S.lang].cancelled);
       return true;
     }
-    remember(pending.text, readback(pending.base, pending.data, S.lang) + ' ' + REVIEW[S.lang].cancelled);
+    const told = readback(pending.base, pending.data, S.lang);
+    if (corrects(text) || pending.base !== S.data || today !== pending.day) {
+      // Not saved, but every detail goes along with her correction.
+      remember(pending.text, told, pending.attachment, undefined, { ...pending, card: undefined });
+    } else {
+      // She heard it read back and moved on to the next thing: that is a yes. It is kept, and "galat" still takes it back.
+      if (!commit(pending.data)) return storageError();
+      const saved = told.replace(REVIEW[S.lang].ask, REVIEW[S.lang].saved);
+      remember(pending.text, saved, pending.attachment, undefined, { ...pending, memo: undefined });
+      set({ data: pending.data, seen: saveData(pending.data), undoState: pending.base, undoKey: 0, notices: newNotices(pending.data) });
+    }
   } else if (choice && via === 'chip' && !S.chips.some(c => c.label === text)) {
     return false;
   }
@@ -762,6 +792,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
     if (S.speaker && S.line) replay(S.line.text);
     return true;
   }
+  if (photoForPoster(text, via, duration, clip)) return true;
   if (!S.online) return false;
   const lang = followLang(text, S.lang);
   setLang(lang);
@@ -805,15 +836,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
     }
     const turn = { memo,via,duration,clip,attachment: attachment?.blob, base: req.state, data: result.state, text, answer, chips, card, expires: Date.now() + 600000, day: today };
     if (!result.wrote) return publish(turn, false);
-    const created=result.state.orders.filter(o=>!req.state.orders.some(prev=>prev.id===o.id));
-    if(created.length===1 && /make\s*up|मेकअप/i.test(text) && !/meh[ae]?ndi|henna|मेहं?दी/i.test(text)
-      && /meh[ae]?ndi|henna|मेहं?दी/i.test(created[0].item) && !/make\s*up|मेकअप/i.test(created[0].item)){
-      const explain=lang==='hl'?'Aapne makeup bola tha. Mehndi save nahi ki. Makeup ka daam aur waqt phir se boliye.':lang==='hi'?'आपने श्रृंगार कहा था। मेहंदी नहीं लिखी। श्रृंगार का दाम और समय फिर से बोलिए।':'You said makeup. I didn’t save the mehndi booking. Please repeat the makeup price and time.';
-      remember(text,explain,attachment?.blob);
-      set({pending:attachment});
-      reply(explain);
-      return true;
-    }
+    if (needsNoCheck(req.state, result.state)) return publish(turn, true);
     const prompt = readback(req.state, result.state, lang);
     if (!prompt) {
       if (JSON.stringify(req.state) !== JSON.stringify(result.state)) throw Error();

@@ -1,3 +1,4 @@
+import { looksHinglish } from '../../shared/words.js';
 import { PERSONAL, fill } from '../../shared/strings.js';
 // Speech in, speech out, and which language her words are in.
 import type { Lang } from '../../shared/types.js';
@@ -37,6 +38,8 @@ export function scriptOf(text: string): Script | null {
 /** Language follows her: a new script switches; Devanagari keeps Marathi if chosen; Latin keeps the current choice. */
 export function followLang(text: string, current: Lang): Lang {
   const script = scriptOf(text);
+  // Hindi typed or heard in Latin letters moves an English screen to Hinglish, as Hindi in its own letters already does.
+  if (current === 'en' && script === 'latin' && looksHinglish(text)) return 'hl';
   if (script === null || script === 'latin') return current;
   if (script === 'deva') return current === 'mr' || current === 'hi' ? current : 'hl';
   return script;

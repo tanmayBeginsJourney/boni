@@ -129,7 +129,14 @@ async function drawFrame(ctx: Ctx, x: number, y: number, w: number, h: number, p
   roundRect(ctx, x, y, w, h, RADIUS);
   ctx.clip();
   if (source && sw && sh) {
-    const scale = Math.max(w / sw, h / sh);
+    const cover = Math.max(w / sw, h / sh);
+    // A tall phone photo would lose its lid and base to a wide frame: show at least four fifths of it, over a soft copy of itself.
+    const scale = Math.min(cover, Math.min(w / sw, h / sh) * 1.25);
+    if (scale < cover) {
+      ctx.filter = 'blur(28px)';
+      ctx.drawImage(source, x + (w - sw * cover * 1.1) / 2, y + (h - sh * cover * 1.1) / 2, sw * cover * 1.1, sh * cover * 1.1);
+      ctx.filter = 'none';
+    }
     ctx.drawImage(source, x + (w - sw * scale) / 2, y + (h - sh * scale) / 2, sw * scale, sh * scale);
   } else {
     // No photo, or one that will not decode: a filled panel, never an empty white slot.
@@ -320,7 +327,7 @@ type Said = { role: 'user' | 'assistant'; image?: Blob };
 /**
  * The photo for a product poster made this turn: the one attached to this turn, else the latest one she
  * attached in her last `turns` messages, so "photo" then "make a poster" puts her photo on it.
- * Returns the card with photoMode set to original when her photo is used and nothing else was asked.
+ * Returns the card with photoMode set to enhance when her photo is used and nothing else was asked.
  */
 export function posterPhoto<C extends CardOf<'poster'>>(card: C, attachment: Blob | undefined, thread: readonly Said[], turns = 4): { card: C; photo?: Blob } {
   if (card.variant !== 'product' || card.photoMode === 'generate') return { card };
@@ -331,7 +338,7 @@ export function posterPhoto<C extends CardOf<'poster'>>(card: C, attachment: Blo
     photo = thread[i].image;
   }
   if (!photo) return { card };
-  return { card: card.photoMode ? card : { ...card, photoMode: 'original' }, photo };
+  return { card: card.photoMode ? card : { ...card, photoMode: 'enhance' }, photo };
 }
 
 /** Draws the 1080x1350 poster and resolves with a PNG blob. */

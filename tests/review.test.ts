@@ -94,7 +94,10 @@ it('rehearses the parlour demo with no keys, from a blank phone through the mont
     expect(getState().line?.text).not.toContain('{');
     await send('haan', 'voice');
   };
-  await approve('Main Rita, Karnal se, ghar par parlour chalati hoon');
+  // Who she is needs no check: it is saved as she says it.
+  await send('Main Rita, Karnal se, ghar par parlour chalati hoon', 'voice');
+  expect(getState().reviewing).toBe(false);
+  expect(getState().data.profile).toMatchObject({ name: 'Rita', town: 'Karnal', kind: 'service' });
   await approve('Mehndi do hazaar, facial teen sau');
   expect(getState().data.items.map(i => i.price)).toEqual([2000, 300]);
   await approve('Kal shaam 5 baje, Pooja ki mehndi, do ghante, 500 advance');

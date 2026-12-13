@@ -1,6 +1,7 @@
 // Business tools. Each one is pure: (state, input, ctx) -> new state, a card, and a
 // compact result the model reads. A tool never throws; when it cannot act it returns
 // { error } and leaves state unchanged. The demo brain calls the same functions.
+import { onlyNaap } from '../shared/naap.js';
 import { PERSONAL, BUSINESS, methodLabel, STRINGS, money, REVIEW } from '../shared/strings.js';
 import { monthlyJobs, occurs, overlaps, shopping, statement, weekly, paymentTotals } from '../shared/business.js';
 import { z } from 'zod';
@@ -81,7 +82,9 @@ const INDIC_BLOCKS = [0x0900, 0x0a00, 0x0a80, 0x0b80, 0x0c00]; // Devanagari, Gu
 /** A name reduced to its consonants in Latin letters, so the same name matches across scripts. */
 export function skeleton(name: string): string {
   let out = '';
-  for (const ch of name.normalize('NFC').toLowerCase()) {
+  // English trade words whose spelling hides how they are said: facial is फेशियल, blouse is ब्लाउज़, eyebrow is आइब्रो.
+  const said = name.normalize('NFC').toLowerCase().replace(/facial/g, 'fashal').replace(/blouse/g, 'blouz').replace(/eye\s?brows?/g, 'aibro');
+  for (const ch of said) {
     const cp = ch.codePointAt(0) ?? 0;
     const block = INDIC_BLOCKS.find((b) => cp >= b && cp < b + 0x80);
     if (block !== undefined) out += DEVA_CONSONANTS[String.fromCodePoint(cp - block + 0x0900)] ?? '';
@@ -226,13 +229,14 @@ type Def<S extends z.ZodType> = {
 const def = <S extends z.ZodType>(d: Def<S>) => d;
 
 const DAY_DESC =
-  "When it is due or booked: 'today', 'tomorrow', 'day_after', a weekday 'mon'|'tue'|'wed'|'thu'|'fri'|'sat'|'sun' (the next such day), or 'YYYY-MM-DD'. Pass the word; the server works out the date.";
+  "When it is due or booked: 'today', 'tomorrow', 'day_after', a weekday 'mon'|'tue'|'wed'|'thu'|'fri'|'sat'|'sun' (the next such day), 'next_week' when only the week is named (agle hafte; do not ask which day), 'next_mon'..'next_sun' for a day in the next week, '+N' for N days from now (das din mein is '+10'), or 'YYYY-MM-DD'. Pass the word; the server works out the date.";
 
 // ---------------------------------------------------------------- save_profile
+const SERVICE_WORK = /tailor|darzi|silai|stitch|boutique|parlo[u]?r|salon|beaut|mehndi|repair|electric|plumb|tuition|yoga|dance|photo|दर्ज़?ी|दर्जी|सिलाई|टेलर|पार्लर|मेहंदी|मरम्मत|ट्यूशन/i;
 const saveProfile = def({
   name: 'save_profile',
   description:
-    'Create or update her shop profile. Call it as soon as she tells you her name, town and what she makes or does, and whenever she gives a UPI ID or corrects any of these. Only pass the fields she said.',
+    'Create or update her shop profile. Call it at once with whatever she has told you so far, her name alone is enough, and again as more comes, and whenever she gives a UPI ID or corrects any of these. Only pass the fields she said.',
   schema: z.object({
     schedule: z.enum(['slot','deadline']).optional(),
     repeat: z.boolean().optional(),
@@ -252,14 +256,14 @@ const saveProfile = def({
     const profile = {
       ...(prev ?? {}),
       started: prev?.started ?? ctx.today,
-      schedule: input.schedule ?? prev?.schedule ?? (/parlo[u]?r|salon|mehndi|electric|repair|plumb|पार्लर|मेहंदी/i.test(input.work ?? '') ? 'slot' : 'deadline'),
+      schedule: input.schedule ?? (input.work ? undefined : prev?.schedule) ?? (/parlo[u]?r|salon|mehndi|electric|repair|plumb|पार्लर|मेहंदी/i.test(input.work ?? '') ? 'slot' : 'deadline'),
       repeat: input.repeat ?? prev?.repeat ?? /tiffin|tuition|milk delivery|टिफिन/i.test(input.work ?? ''),
       assistant: input.assistant ?? prev?.assistant,
       voice: input.voice ?? prev?.voice, tone: input.tone ?? prev?.tone,
       name,
       town: (input.town ?? prev?.town ?? '').trim(),
       work: (input.work ?? prev?.work ?? '').trim(),
-      kind: input.kind ?? prev?.kind ?? 'goods',
+      kind: input.kind ?? (SERVICE_WORK.test(input.work ?? '') ? 'service' : prev?.kind ?? 'goods'),
       ...(input.upi?.trim() ? { upi: input.upi.trim() } : {}),
     };
     const next = { ...state, profile };
@@ -276,7 +280,7 @@ const saveProfile = def({
 const priceBatch = def({
   name: 'price_batch',
   description:
-    'Work out the selling price of something she makes in batches, from what the batch cost her. Needs the cost (every line she named, or one line with the total) and how many pieces the batch made; if pieces are missing, use ask. Hours are optional: never ask for them. When she says how much she wants to make from the batch ("200 बचने चाहिए", "so that I make 200"), pass target_profit and the tool returns the exact price that earns it. When she names the price herself, pass price. Saves the item and its price, and writes the batch cost to her account.',
+    'Work out the selling price of something she makes in batches, from what the batch cost her. Needs the cost (every line she named, or one line with the total) and how many pieces the batch made; if pieces are missing, use ask. Hours are optional: never ask for them. When she says how much she wants to make from the batch ("200 बचने चाहिए", "so that I make 200"), or on each piece ("ek kurte pe 500 banane hain", "500 bachana hai": that is profit, not the price), pass target_profit and the tool returns the exact price that earns it. When she names the price herself, pass price. Saves the item and its price, and writes the batch cost to her account.',
   schema: z.object({
     item: z.string().describe('What she made. Reuse the exact name from state items when it is the same thing; otherwise her words or her profile work.'),
     unit: z.string().describe('One sellable piece in her words: जार, डिब्बा, पीस, किलो, box'),
@@ -293,10 +297,12 @@ const priceBatch = def({
     hours: z.number().positive().optional().describe('Hours of her work on this batch, only if she said them'),
     margin_pct: z.number().min(0).max(300).optional().describe('Leave out unless she names a margin. Default 30.'),
     another_batch: z.boolean().optional().describe('True only when she explicitly made a separate additional batch of the same item on this day.'),
-    target_profit: z.number().positive().optional().describe('Rupees she wants to keep from the whole batch after costs. The price is set to earn exactly this.'),
+    target_profit: z.number().positive().optional().describe('Rupees she wants to earn from the whole batch after costs. For an amount on each piece of a batch of more than one, use target_profit_each instead. The price is set to earn exactly this.'),
+    target_profit_each: z.number().positive().optional().describe('Rupees she wants to earn on each single piece.'),
     price: z.number().positive().optional().describe('The selling price per piece, only when she names it herself.'),
   }),
-  run(state, input, ctx) {
+  run(state, given, ctx) {
+    const input = given.target_profit_each && !given.target_profit ? { ...given, target_profit: given.target_profit_each * given.units } : given;
     const name = input.item.trim();
     if (!name) return fail(state,ctx,'err_bad_input','Name the product.');
     const existing = findItem(state, name);
@@ -527,12 +533,19 @@ const setRates = def({
   },
 });
 
+/** "measurements: seena 36, kamar 30" written as one detail is two: each number keeps its own label, so it can be found and changed. */
+function splitField(f: { label: string; value: string }): { label: string; value: string }[] {
+  const parts = f.value.split(/[,;\n]+/).map(p => /^\s*(\D{2,40}?)\s*[:=]?\s*(\d+(?:\.\d+)?\s*(?:cm|inch(?:es)?|इंच)?)\s*$/iu.exec(p));
+  return parts.length >= 2 && parts.every(Boolean) ? parts.map(m => ({ label: m![1].trim(), value: m![2].trim() })) : [f];
+}
+
 const customerDetails = def({
   name: 'customer_details',
-  description: 'Read an exact customer by name, or merge only explicitly stated details such as measurements, preferences, delivery address or appliance. Use for handwritten notes too. Omit fields to recall. Use the same field labels when editing. Never guess missing digits or units. Never save payment or card credentials here.',
+  description: 'Add a customer (create true when she says to add someone, even with no details yet), read an exact customer by name, or merge only explicitly stated details such as measurements, preferences, delivery address or appliance, each one its own field. Use for handwritten notes too. Omit fields to recall. Use the same field labels when editing. Never guess missing digits or units. Never save payment or card credentials here.',
   schema: z.object({
     customer: z.string().trim().min(1).max(100),
-    fields: z.array(z.object({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(240) })).min(1).max(30).optional(),
+    create: z.boolean().optional().describe('True to add this customer to her list. Include fields too when she has given any.'),
+    fields: z.array(z.object({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(240) })).max(30).optional(),
   }),
   run(state, input, ctx) {
     const records = state.customers ?? [];
@@ -542,19 +555,27 @@ const customerDetails = def({
     const exact = names.find(n => fold(n) === key);
     const matches = names.filter(n => fold(n).includes(key));
     if (!exact && matches.length > 1) return noCustomer(state,ctx,input.customer);
-    if (!input.fields) {
+    if (!input.fields?.length && input.create) {
+      if (known || exact) return { state, result: { already_on_her_list: true, customer: known ?? exact }, card: customersCard(state) };
+      const next = { ...state, customers: [...records, { name: input.customer, updated: ctx.today, fields: [] }] };
+      return { state: next, result: { saved: true, added: input.customer }, card: customersCard(next) };
+    }
+    if (!input.fields?.length) {
       const match = known ?? records.find(c => c.name === matchName(names, input.customer));
       if (!match) return fail(state, ctx, 'err_bad_input', 'No saved details for that customer. Ask for details.');
       return { state, result: { customer: match }, card: { kind: 'details', customer: match } };
     }
+    const given = input.fields.flatMap(splitField);
     const fields = new Map(known?.fields.map(f => [fold(f.label), f]));
     const seen = new Set<string>();
-    for (const f of input.fields) {
+    for (const f of given) {
       const label = fold(f.label);
       if (seen.has(label)) return fail(state, ctx, 'err_bad_input', 'Repeated label. Ask which value to keep.');
       fields.set(label, f);
       seen.add(label);
     }
+    if (known && given.every(f => known.fields.some(k => fold(k.label) === fold(f.label) && k.value === f.value)))
+      return { state, result: { saved: true, customer: known, unchanged: true }, card: { kind: 'details', customer: known } };
     const customer = { name: known?.name ?? exact ?? input.customer, updated: ctx.today, fields: [...fields.values()] };
     const next = { ...state, customers: [...records.filter(c => c !== known), customer] };
     return { state: next, result: { saved: true, customer }, card: { kind: 'details', customer } };
@@ -575,13 +596,21 @@ const recordExpense = def({
   },
 });
 
+/** A note that only says again what the order already holds: its measurements or its money. */
+const onlyRepeats = (note: string, sums: number[]) =>
+  note.split(/[,;।\n]+/).map(p => p.trim()).filter(Boolean).every(p => {
+    const n = /^\D*(\d+)\D*$/.exec(p.replace(/(\d),(?=\d{3})/g, '$1'));
+    if (!/\d/.test(p)) return /नाप|naap|measurement/iu.test(p);
+    return onlyNaap(p) || (!!n && sums.includes(Number(n[1])) && /₹|रुप|rup|rs|सिलाई|silai|एडवांस|advance|कुल|total|बाकी|baaki/iu.test(p));
+  });
+
 const addOrder = def({
   name: 'add_order',
   description:
     'Write down a new order or appointment. One sentence can carry everything: "शर्मा आंटी को 10 जार शनिवार तक, 200 दे गईं" is customer, qty 10, day sat, advance 200. The total is worked out from the price list, so only pass total when she names the full amount. For a booking at a time (parlour, mehndi, fitting) pass time; a clash with another booking is refused. When she sells one thing, or names only a unit ("10 जार"), do not ask which item: leave item out or pass the unit word.',
   schema: z.object({
     customer: z.string().describe('Customer name as she said it. Reuse the exact spelling from state orders for a known customer.'),
-    item: z.string().optional().describe('What is ordered. Copy the name from state items exactly as it is written there, in its own script; never translate or respell it (a unit word like "जार" means the item sold in that unit). Leave out when she has one item.'),
+    item: z.string().optional().describe('What is ordered. Copy the name from state items exactly as it is written there, in its own script; never translate or respell it (a unit word like "जार" means the item sold in that unit). Leave out when she has one item. With an amount and no name for the job, name it yourself from her words ("AC visit", "kurta"); never ask what to call it.'),
     qty: z.number().positive().optional().describe('How many. Default 1.'),
     day: z.string().describe(DAY_DESC),
     time: z.string().optional().describe('HH:MM, 24 hour, only for appointments. "दोपहर 2 बजे" is 14:00.'),
@@ -649,7 +678,7 @@ const addOrder = def({
       total,
       paid: advance,
       status: 'open',
-      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+      ...(input.note?.trim() && !onlyRepeats(input.note, [total, advance, total - advance]) ? { note: input.note.trim() } : {}),
       ...(details ? { customerFields: details.fields } : {}),
     };
     const ledger = advance > 0
@@ -1128,7 +1157,7 @@ const show = def({
 const makePoster = def({
   name: 'make_poster',
   description:
-    'Make a poster she can send on WhatsApp. Call it straight away for "पोस्टर बनाओ"; never ask which poster. For one product or service pass item, or leave item out to use her only item or the one she priced last. A poster for one thing she showed in a photo, or an offer or sale on one thing, is a product poster: pass item, never rate_card. If that item is not in her price list, pass price as she said it. For an offer pass offer (its name in her language) and discount or discount_percent as she said them; the tool works out the offer price, so never work it out yourself. Only for a list of all her services and prices pass rate_card true; a shop that sells services gets the rate card when no item is named. If she sent a photo earlier in this chat the app puts it on the poster: use photo_mode original. Write the title and two short selling lines in her language, and one short line in English. Do not put prices in the lines; the poster shows the price and the offer itself.',
+    'Make a poster she can send on WhatsApp. Call it straight away for "पोस्टर बनाओ"; never ask which poster. For one product or service pass item, or leave item out to use her only item or the one she priced last. A poster for one thing she showed in a photo, or an offer or sale on one thing, is a product poster: pass item, never rate_card. If that item is not in her price list, pass price as she said it. For an offer pass offer (its name in her language) and discount or discount_percent as she said them; the tool works out the offer price, so never work it out yourself. Only for a list of all her services and prices pass rate_card true; a shop that sells services gets the rate card when no item is named. If she sent a photo earlier in this chat the app puts it on the poster: use photo_mode enhance. Write the title and two short selling lines in her language, and one short line in English. Do not put prices in the lines; the poster shows the price and the offer itself.',
   schema: z.object({
     item: z.string().optional().describe('Item or service name, from state or as she said it, for a product poster'),
     price: z.number().optional().describe('Regular price in rupees as she said it, when the item is not in her price list or she named a different price for this poster'),
@@ -1137,7 +1166,7 @@ const makePoster = def({
     discount_percent: z.number().optional().describe('Percent off, as she said it (20% off is 20)'),
     rate_card: z.boolean().optional().describe('true only for a poster listing all her services and prices, never for one item or an offer on one item'),
     monthly: z.boolean().optional().describe('Plan poster showing active monthly services with rates only, no customer details.'),
-    photo_mode: z.enum(['original','enhance','generate']).optional().describe('Use original for her photo, including one she sent earlier in this chat; enhance ONLY if she explicitly asks to improve her photo; generate only when she never sent a photo of it or the attachment is a document.'),
+    photo_mode: z.enum(['original','enhance','generate']).optional().describe('Use enhance for her photo, including one she sent earlier in this chat: same product, cleaner light and background; original ONLY if she asks to keep the photo exactly as it is; generate only when she never sent a photo of it or the attachment is a document.'),
     style: z.enum(['daylight', 'festive', 'studio']).optional().describe('Select festive for festivals, studio for a premium product shot, daylight otherwise.'),
     title: z.string().optional().describe('Big heading, usually the item name or her shop name'),
     lines: z.array(z.string()).max(2).optional().describe('Two short lines in her language, under 6 words each'),
@@ -1145,7 +1174,7 @@ const makePoster = def({
   }),
   run(state, input, ctx) {
     const lines = (input.lines ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 2);
-    const fill = lines.length ? lines : [line('poster_line1', ctx.lang), line('poster_line2', ctx.lang)];
+    const fill = lines.length ? lines : state.profile?.kind === 'service' ? [line('poster_line2', ctx.lang)] : [line('poster_line1', ctx.lang), line('poster_line2', ctx.lang)];
     const lineEn = input.line_en?.trim() || undefined;
     const named = findItem(state, input.item);
     if(input.monthly) {
