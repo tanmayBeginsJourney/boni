@@ -21,3 +21,7 @@ Keep the Terminal window open during the demo. Ctrl + C stops the server.
 If port 8080 is taken: `PORT=8081 npm run stage`, then open http://localhost:8081.
 
 To start a shop fresh, click its card on the left. Nothing from the last run stays.
+
+## Showing a new owner
+
+Click **Nayi dukaan** (the fourth card beside the phone). It opens an empty book and Asha asks for a name, town and work. Click it again to start over. The three ready-made shops are untouched.

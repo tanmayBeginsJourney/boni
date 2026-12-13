@@ -1,8 +1,8 @@
-// The stage build's shop list beside the phone: one card per shop, the open one marked. Hidden where there is no frame.
+// The stage build's shop list beside the phone: one card per shop and one for a new owner, the open one marked. Hidden where there is no frame.
 import { SHOPS, seedShop } from '../../shared/seed.js';
-import { SHOP_NAMES, SWITCH_SHOP } from '../../shared/strings.js';
+import { NEW_SHOP, SHOP_NAMES, SWITCH_SHOP } from '../../shared/strings.js';
 import { display } from './boni';
-import { switchShop, useStore } from './store';
+import { newShop, switchShop, useStore } from './store';
 
 export function ShopRail() {
   const st = useStore();
@@ -18,5 +18,9 @@ export function ShopRail() {
         </span>
       </button>;
     })}
+    <button type="button" className={'shop-card' + (!st.practice && !st.account ? ' is-on' : '')} aria-pressed={!st.practice && !st.account} onClick={() => void newShop()}>
+      <span className="shop-card__mark" aria-hidden="true">+</span>
+      <span className="shop-card__text"><b>{NEW_SHOP[st.lang].title}</b><span>{NEW_SHOP[st.lang].sub}</span></span>
+    </button>
   </nav>;
 }

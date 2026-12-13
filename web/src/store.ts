@@ -464,13 +464,27 @@ export function openAccount(which: ShopKey): boolean {
 
 /** Opens a shop at any moment: a turn on its way is stopped, a pending readback dropped and the voice cut, then the shop loads fresh. */
 export async function switchShop(which: ShopKey): Promise<boolean> {
-  quiet();
-  if (S.busy) {
-    abortTurn();
-    for (let i = 0; i < 40 && S.busy; i++) await new Promise(r => setTimeout(r, 25));
-    if (S.busy) set({ busy: false, doing: null });
-  }
+  await settle();
   return openAccount(which);
+}
+
+/** Stops whatever is being said or worked out, so another shop can open at once. */
+async function settle(): Promise<void> {
+  quiet();
+  if (!S.busy) return;
+  abortTurn();
+  for (let i = 0; i < 40 && S.busy; i++) await new Promise(r => setTimeout(r, 25));
+  if (S.busy) set({ busy: false, doing: null });
+}
+
+/** An empty book and a first hello, as a new owner sees it. Opening it again starts over. */
+export async function newShop(): Promise<boolean> {
+  await settle();
+  if (S.practice) persisted = read(STATE_KEY);
+  if (!resetThread(EMPTY_STATE)) return false;
+  write(ACCOUNT_KEY, 'none');
+  set({ account: null, greet: S.greet + 1 });
+  return true;
 }
 
 export function clearAll(): void {

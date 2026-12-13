@@ -1038,6 +1038,13 @@ export const SHOP_NAMES: Record<Lang, Record<'rita' | 'rekha' | 'sunita', string
   te: { rita: 'రీటా బ్యూటీ పార్లర్', rekha: 'రేఖ టైలర్స్', sunita: 'సునీత ఊరగాయలు' },
 });
 
+/** The card that opens an empty book, to show how a new owner starts. */
+export const NEW_SHOP: Record<Lang, { title: string; sub: string }> = withHl({
+  en: { title: 'New shop', sub: 'Start from the first hello' }, hi: { title: 'नई दुकान', sub: 'पहली नमस्ते से शुरू' }, mr: { title: 'नवीन दुकान', sub: 'पहिल्या नमस्कारापासून' }, gu: { title: 'નવી દુકાન', sub: 'પહેલા નમસ્તેથી શરૂ' },
+  pa: { title: 'ਨਵੀਂ ਦੁਕਾਨ', sub: 'ਪਹਿਲੀ ਸਤ ਸ੍ਰੀ ਅਕਾਲ ਤੋਂ ਸ਼ੁਰੂ' }, ta: { title: 'புதிய கடை', sub: 'முதல் வணக்கத்திலிருந்து' }, te: { title: 'కొత్త దుకాణం', sub: 'మొదటి నమస్తే నుండి' },
+});
+NEW_SHOP.hl = { title: 'Nayi dukaan', sub: 'Pehli namaste se shuru' };
+
 /** The settings row that lists the ready-made shops and opens one. */
 export const SWITCH_SHOP: Record<Lang, string> = withHl({
   en: 'Switch shop', hi: 'दुकान बदलें', mr: 'दुकान बदला', gu: 'દુકાન બદલો', pa: 'ਦੁਕਾਨ ਬਦਲੋ', ta: 'கடையை மாற்று', te: 'దుకాణం మార్చండి',
