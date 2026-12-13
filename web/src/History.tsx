@@ -171,7 +171,7 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
             )}
             {askClear ? (
               <div className="set-row set-row--stack" role="alert">
-                <span>{tri(lang,'Sab kuch mit jayega: khata, chat, bhasha, assistant, PIN. App shuru se khulega.','सब कुछ मिट जाएगा: खाता, बातचीत, भाषा, सहायक, पिन। ऐप शुरू से खुलेगा।','Everything on this phone goes: book, chat, language, assistant, PIN. The app opens from the start.')}</span>
+                <span>{tri(lang,'Sab kuch mit jayega: khata, chat, bhasha, assistant, PIN. App naye sire se khulega.','सब कुछ मिट जाएगा: खाता, बातचीत, भाषा, सहायक, पिन। ऐप नए सिरे से खुलेगा।','Everything on this phone goes: book, chat, language, assistant, PIN. The app starts fresh.')}</span>
                 <span className="confirm">
                   <button type="button" className="quiet quiet--alert" disabled={st.busy} onClick={() => void resetEverything()}>
                     {tri(lang,'Haan, reset karo','हाँ, सब मिटाइए','Yes, reset')}

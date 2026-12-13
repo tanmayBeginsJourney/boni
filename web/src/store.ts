@@ -2,7 +2,7 @@
 import {assistant,display} from './boni';
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_LANG, EMPTY_STATE, LANGS } from '../../shared/types.js';
-import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, Profile, State, ToolName, TurnRequest } from '../../shared/types.js';
+import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, State, ToolName, TurnRequest } from '../../shared/types.js';
 import { SHOPS, seedShop, type Shop } from '../../shared/seed.js';
 import { line, fallbackLine } from '../../shared/lines.js';
 import { changes, describeActivity, type Activity } from '../../shared/activity.js';
@@ -27,8 +27,6 @@ export type Pending = { blob: Blob; photo: Photo };
 export type Art = Blob | 'wait' | 'none';
 
 export type Store = {
-  /** The opening screen is done: shown until she sets herself up, loads a demo shop or skips. */
-  setup: boolean;
   contact: {assistant?:string;voice?:'male'|'female'};
   notices: Notice[];
   thread: (TurnRequest['history'][number] & { day?:string; time?:string; eventId?:number; image?: Blob; poster?: CardOf<'poster'>; card?: Card; via?:Via; duration?:number })[];
@@ -71,7 +69,6 @@ const OLD_LANG_KEY = 'saathi_lang';
 const SPEAKER_KEY = 'saathi_speaker';
 const THEME_KEY = 'saathi_theme';
 const SEEN_KEY = 'saathi_seen';
-const SETUP_KEY = 'saathi_setup';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -139,7 +136,6 @@ const firstTheme: Theme = read(THEME_KEY) === 'dark' ? 'dark' : 'light';
 applyTheme(firstTheme);
 
 let S: Store = {
-  setup: read(SETUP_KEY) === '1' || !!firstData.data.profile,
   contact: loadContact(),
   notices: [],
   thread: [],
@@ -406,34 +402,9 @@ export function loadShop(which: Shop): boolean {
   }
 }
 
-// ---- the opening screen ----
-
-/** The opening screen is finished: from now on the app opens straight into the chat. */
-export function finishSetup(): void {
-  write(SETUP_KEY, '1');
-  set({ setup: true });
-}
-
-/** Her own book, started from the opening screen with who she is and how her assistant sounds. */
-export function startShop(profile: Profile): boolean {
-  if (S.busy) return false;
-  const { voice, assistant } = S.contact;
-  const own: Profile = { ...(voice ? { voice } : {}), ...(assistant ? { assistant } : {}), ...profile, started: localDay() };
-  if (!resetThread({ ...EMPTY_STATE, profile: own })) return false;
-  finishSetup();
-  return true;
-}
-
-/** A demo shop straight from the opening screen. */
-export function startDemo(which: Shop): boolean {
-  if (!loadShop(which)) return false;
-  finishSetup();
-  return true;
-}
-
 /**
  * For testing: forget everything this browser holds for Saathi (book, chat, language, assistant,
- * PIN, settings) and reload to the opening screen, like logging out.
+ * PIN, settings) and reload into a fresh chat, like logging out.
  */
 export async function resetEverything(): Promise<void> {
   quiet();
