@@ -17,10 +17,17 @@ export async function getHealth(): Promise<Health | null> {
 }
 
 const IDLE_MS = 45000;
+let inFlight: AbortController | null = null;
+
+/** Stops the turn that is streaming, if any; its postTurn rejects. */
+export function abortTurn(): void {
+  inFlight?.abort();
+}
 
 /** Streams one turn. Calls `onEvent` for each line as it arrives; rejects when the server cannot be reached or goes quiet. */
 export async function postTurn(req: TurnRequest, onEvent: (event: TurnEvent) => void): Promise<void> {
   const ctrl = new AbortController();
+  inFlight = ctrl;
   let timer = setTimeout(() => ctrl.abort(), IDLE_MS);
   const alive = () => {
     clearTimeout(timer);
@@ -62,5 +69,6 @@ export async function postTurn(req: TurnRequest, onEvent: (event: TurnEvent) => 
     feed(buffer + decoder.decode());
   } finally {
     clearTimeout(timer);
+    if (inFlight === ctrl) inFlight = null;
   }
 }

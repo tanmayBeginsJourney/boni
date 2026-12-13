@@ -9,6 +9,7 @@
     "dev": "concurrently -k npm:dev:api npm:dev:web",
     "build": "vite build",
     "start": "tsx server/index.ts",
+    "stage": "vite build --mode stage --outDir dist-stage && tsx server/index.ts --stage",
     "test": "vitest run",
     "eval": "tsx tests/evals.ts",
     "typecheck": "tsc --noEmit",

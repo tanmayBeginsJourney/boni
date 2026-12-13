@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TurnEvent } from '../shared/types.js';
-import { seedShop } from '../shared/seed.js';
+import { pickleBook, seedShop } from '../shared/seed.js';
 import { guardSay, numbersIn, parseTurnRequest, replyLanguage, runTurn, stateBlock, unknownNumbers, wrongScript } from '../server/agent.js';
 
 const TODAY = '2026-11-30';
@@ -67,7 +67,7 @@ describe('the reply language', () => {
 });
 
 describe('the turn', () => {
-  const body = { text: 'इस महीने का हिसाब', via: 'typed', history: [], state: seedShop('sunita', TODAY), lang: 'hi', today: TODAY, now: '10:00' };
+  const body = { text: 'इस महीने का हिसाब', via: 'typed', history: [], state: pickleBook(TODAY), lang: 'hi', today: TODAY, now: '10:00' };
 
   it('validates the request', () => {
     expect(parseTurnRequest(body)).not.toBeNull();
@@ -79,7 +79,7 @@ describe('the turn', () => {
   });
 
   it('puts the facts the model needs in the state block', () => {
-    const block = JSON.parse(stateBlock(seedShop('sunita', TODAY), { today: TODAY, now: '10:00', lang: 'hi' }));
+    const block = JSON.parse(stateBlock(pickleBook(TODAY), { today: TODAY, now: '10:00', lang: 'hi' }));
     expect(block.today).toBe('2026-11-30 (mon)');
     expect(block.items[0]).toMatchObject({ name: 'आम का अचार', unit: 'जार', price: 40, cost: 30 });
     expect(block.orders).toHaveLength(3);

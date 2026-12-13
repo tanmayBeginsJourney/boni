@@ -187,7 +187,7 @@ function drawQr(ctx: Ctx, lang: Lang, profile: Profile, x: number, y: number, am
 
 /** Her name and area bottom left, the mono mark bottom right. */
 async function drawSignature(ctx: Ctx, lang: Lang, profile: Profile, extra = '') {
-  const who = display([profile.name, profile.town, extra].filter(Boolean).join(' · '), lang);
+  const who = display([profile.name, profile.town, extra].filter(Boolean).join(', '), lang);
   ctx.textAlign = 'left';
   ctx.fillStyle = MUTED;
   const line = fit(ctx, lang, who, 400, W - PAD * 2 - MARK - 40, 38, 28);
@@ -263,7 +263,7 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
   ctx.fillText(name.lines[0] ?? '', PAD - 2, PAD + name.size * 0.9);
   let y = PAD + name.size * 0.9 + 62;
   ctx.fillStyle = MUTED;
-  const sub = fit(ctx, lang, display([profile.town, card.title || profile.work].filter(Boolean).join(' · '),lang), 400, W - PAD * 2, 40, 28);
+  const sub = fit(ctx, lang, display([profile.town, card.title || profile.work].filter(Boolean).join(', '),lang), 400, W - PAD * 2, 40, 28);
   ctx.fillText(sub.lines[0] ?? '', PAD, y);
   y += 44;
   ctx.fillStyle = LINE;
@@ -291,7 +291,7 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
     }
     ctx.textAlign = 'left';
     ctx.fillStyle = TEXT;
-    const label = it.unit ? `${it.name} · ${it.unit}` : it.name;
+    const label = it.unit ? `${it.name}, ${it.unit}` : it.name;
     const nm = fit(ctx, lang, display(label,lang), 400, W - PAD * 2 - priceW - 48, size, 26);
     ctx.fillText(nm.lines[0] ?? '', PAD, base);
   });

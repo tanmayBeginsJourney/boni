@@ -3,14 +3,14 @@ import {assistant,display} from './boni';
 import { useSyncExternalStore } from 'react';
 import { EMPTY_STATE, LANGS } from '../../shared/types.js';
 import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, State, ToolName, TurnRequest } from '../../shared/types.js';
-import { seedShop } from '../../shared/seed.js';
+import { seedShop, SHOPS, type ShopKey } from '../../shared/seed.js';
 import { line, fallbackLine } from '../../shared/lines.js';
 import { changes, describeActivity, type Activity } from '../../shared/activity.js';
 import { decision, readback } from '../../shared/review.js';
 import { addDays } from '../../shared/dates.js';
 import { monthlyJobs, notices, type Notice, type NoticeLog } from '../../shared/business.js';
 import { OPTIONS, PERSONAL, BUSINESS, REVIEW, STRINGS } from '../../shared/strings.js';
-import { getHealth, postTurn } from './api';
+import { abortTurn, getHealth, postTurn } from './api';
 import { clearClips, followLang, hush, replyLang, setEars, speak } from './voice';
 
 export type Via = TurnRequest['via'];
@@ -33,6 +33,10 @@ export type Store = {
   currentImage?: Blob;
   reviewing: boolean;
   practice: boolean;
+  /** The ready-made shop this book was opened from, if any. */
+  account: ShopKey | null;
+  /** Goes up each time a shop is opened, so the screen can read the hello and the day's nudges aloud. */
+  greet: number;
   data: State;
   activity: Activity[];
   modelHistory: TurnRequest['history'];
@@ -67,6 +71,10 @@ const LANG_KEY = 'saathi_lang';
 const SPEAKER_KEY = 'saathi_speaker';
 const THEME_KEY = 'saathi_theme';
 const SEEN_KEY = 'saathi_seen';
+const ACCOUNT_KEY = 'saathi_account';
+
+/** The stage build (`npm run stage`): opens on the parlour in Hindi, and keeps the shop switch in settings. */
+export const STAGE = import.meta.env.MODE === 'stage' || import.meta.env.VITE_STAGE === '1';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -99,6 +107,11 @@ function loadState(): { data: State; activity: Activity[]; undoState?: State } {
     /* unreadable: start clean */
   }
   return { data: EMPTY_STATE, activity: [] };
+}
+
+function loadAccount(): ShopKey | null {
+  const saved = read(ACCOUNT_KEY) as ShopKey | null;
+  return saved && SHOPS.includes(saved) ? saved : null;
 }
 
 function loadLang(): Lang {
@@ -137,6 +150,8 @@ let S: Store = {
   thread: [],
   reviewing: false,
   practice: false,
+  account: loadAccount(),
+  greet: 0,
   ...firstData,
   undoKey: firstData.undoState ? 0 : undefined,
   modelHistory: [],
@@ -176,7 +191,7 @@ export const useStore = (): Store => useSyncExternalStore(subscribe, getState, g
 
 let seq = 0;
 export const recordings=new WeakMap<object,Blob>();
-type Draft = { clip?:Blob; via:Via;duration?:number; attachment?: Blob; base: State; data: State; text: string; answer: string; card?: Card; chips: Chip[]; expires: number; day: string };
+type Draft = { memo?:string; clip?:Blob; via:Via;duration?:number; attachment?: Blob; base: State; data: State; text: string; answer: string; card?: Card; chips: Chip[]; expires: number; day: string };
 let draft: Draft | undefined;
 let persisted = read(STATE_KEY);
 
@@ -219,7 +234,7 @@ function restoreChat() {
 function remember(text: string, answer: string, image?: Blob, poster?: CardOf<'poster'>, turn?:Draft) {
   const stamp={day:S.today,time:localTime()};
   const thread: Store['thread'] = [...S.thread.slice(-22), { ...stamp,role: 'user', text, image, via:turn?.via,duration:turn?.duration }, { ...stamp,role: 'assistant', text: answer, eventId:turn && turn.base!==S.data?S.activity.at(-1)?.id:undefined,poster, card:turn?.card }];
-  const modelHistory: TurnRequest['history'] = [...S.modelHistory.slice(-10), { role: 'user', text }, { role: 'assistant', text: answer }];
+  const modelHistory: TurnRequest['history'] = [...S.modelHistory.slice(-10), { role: 'user', text }, { role: 'assistant', text: turn?.memo ? answer + '\n' + turn.memo : answer }];
   if(turn?.clip) recordings.set(thread[thread.length-2],turn.clip);
   set({ thread, modelHistory, currentImage: image });
   saveChat();
@@ -254,13 +269,28 @@ function discard() {
   set({ currentImage: undefined, reviewing: false, chips: [], line: null, me: null });
 }
 
-export function replay(text: string, source=text, clip?:Blob) {
+// Phones (iOS Safari above all) only let speech synthesis talk after it was first used inside a tap. A play button calls
+// replay inside the tap, so an empty utterance here opens the device voice for the fallback that runs after the server
+// voice is fetched. The shared audio element is opened the same way by voice.ts on pointerdown.
+function primeDeviceVoice() {
+  try {
+    const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
+    const active = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true;
+    if (synth && active && !synth.speaking) synth.speak(new SpeechSynthesisUtterance(''));
+  } catch {
+    /* no device voice */
+  }
+}
+
+/** Reads a line aloud. `after` runs when it finished playing, not when it was cut short. */
+export function replay(text: string, source=text, clip?:Blob, after?: () => void) {
+  primeDeviceVoice();
   quiet();
   set({ speaking: true, playing:source });
-  const speech=display(text,S.lang,assistant(S.data.profile,S.contact),false);
-  void speak(speech, replyLang(text, S.lang), {
+  const speech=display(text,S.lang,assistant(S.data.profile,S.contact,S.lang));
+  void speak(speech, S.lang==='hi'&&/[ऀ-ॿ]/.test(speech)?'hi':replyLang(text, S.lang), {
     onStart: () => set({ speaking: true }),
-    onEnd: () => set({ speaking: false, playing:undefined }),
+    onEnd: () => { set({ speaking: false, playing:undefined }); after?.(); },
   }, S.data.profile?.voice ?? S.contact.voice,clip);
 }
 
@@ -284,10 +314,10 @@ export function setLang(lang: Lang): void {
   // An untouched demo shop follows the language, so its names and items are never left in the old script.
   const today = localDay();
   const same = (a: State, b: State) => JSON.stringify(a) === JSON.stringify(b);
-  const which = (['sunita', 'rita'] as const).find((w) => {
+  const which = SHOPS.find((w) => {
     try { return same(S.data, seedShop(w, today, S.lang)); } catch { return false; }
   });
-  if (S.practice && which) {
+  if ((S.practice || S.account) && which) {
     const data = seedShop(which, today, lang);
     if (!persist(data)) { storageError(); return; }
     const seen = saveData(data);
@@ -377,17 +407,45 @@ function resetThread(data: State, practice = false, restore?: ReturnType<typeof 
   return true;
 }
 
-/** Loads a demo shop in the browser. False when it could not be built. */
-export function loadShop(which: 'sunita' | 'rita'): boolean {
+/** Opens a ready-made shop to look around in; her own book is kept and nothing here is saved. False when it could not be built. */
+export function loadShop(which: ShopKey): boolean {
   if (S.busy) return false;
   try {
-    // The third argument (the language of the seed data) is optional on the shared side.
-    const seed = seedShop as (which: 'sunita' | 'rita', today: string, lang?: Lang) => State;
-    return resetThread(seed(which, localDay(), S.lang), true);
+    if (!resetThread(seedShop(which, localDay(), S.lang), true)) return false;
+    set({ greet: S.greet + 1 });
+    return true;
   } catch {
     setNote('turn');
     return false;
   }
+}
+
+/** Makes a ready-made shop the saved book, with a fresh chat. It stays open across reloads. False when it could not be opened. */
+export function openAccount(which: ShopKey): boolean {
+  if (S.busy) return false;
+  let data: State;
+  try {
+    data = seedShop(which, localDay(), S.lang);
+  } catch {
+    setNote('turn');
+    return false;
+  }
+  if (S.practice) persisted = read(STATE_KEY);
+  if (!resetThread(data)) return false;
+  write(ACCOUNT_KEY, which);
+  set({ account: which, greet: S.greet + 1 });
+  return true;
+}
+
+/** Opens a shop at any moment: a turn on its way is stopped, a pending readback dropped and the voice cut, then the shop loads fresh. */
+export async function switchShop(which: ShopKey): Promise<boolean> {
+  quiet();
+  if (S.busy) {
+    abortTurn();
+    for (let i = 0; i < 40 && S.busy; i++) await new Promise(r => setTimeout(r, 25));
+    if (S.busy) set({ busy: false, doing: null });
+  }
+  return openAccount(which);
 }
 
 export function clearAll(): void {
@@ -396,7 +454,10 @@ export function clearAll(): void {
     persisted = read(STATE_KEY);
     const saved = loadState();
     resetThread(saved.data, false, saved);
-  } else resetThread(EMPTY_STATE);
+  } else if (resetThread(EMPTY_STATE) && S.account) {
+    write(ACCOUNT_KEY, 'none');
+    set({ account: null });
+  }
 }
 
 function loadContact():Store['contact'] {
@@ -533,6 +594,7 @@ export function wantArt(card: CardOf<'poster'>): void {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(req),
         signal: AbortSignal.timeout(60000),
+        cache: 'no-store',
       });
       if (res.status === 204) return settle('none'); // no image key on this server
       if (res.status !== 200) return forget();
@@ -560,11 +622,22 @@ export function refreshToday(): void {
   }
   let log: NoticeLog = {};
   if (!S.practice) try { log = JSON.parse(read('saathi_notices') || '{}') || {}; } catch {}
-  const list = notices(data,today,S.practice ? '08:00' : localTime(),S.lang,log);
+  const list = notices(data,today,S.practice ? '08:00' : localTime(),S.lang,log,STAGE);
   set({today,notices:list});
 }
 
+// Notices already put in front of her this session, so a fresh list after a save adds only what is new (the weekly bill).
+const noticed = new Set<string>();
+
+/** Notices that a save just made due, such as the weekly bill once the day's jobs are paid. */
+function newNotices(data: State): Notice[] {
+  let log: NoticeLog = {};
+  if (!S.practice) try { log = JSON.parse(read('saathi_notices') || '{}') || {}; } catch {}
+  return notices(data, S.today, S.practice ? '08:00' : localTime(), S.lang, log, STAGE).filter(n => !noticed.has(n.id));
+}
+
 export function shownNotices() {
+  for (const n of S.notices) noticed.add(n.id);
   if (S.practice || !S.notices.length) return;
   let log: NoticeLog = {};
   try { log = JSON.parse(read('saathi_notices') || '{}') || {}; } catch {}
@@ -627,14 +700,15 @@ function publish(turn: Draft, wrote: boolean) {
   const key = ++seq;
   const labels = chips.map(c => c.label).join('|');
   const made = card?.kind === 'poster'
-    ? [...S.made.slice(-23), { key, card, day: turn.day, photoId: S.photoId, photo: card.variant === 'product' && card.photoMode!=='generate' ? turn.attachment : undefined }]
+    ? [...S.made.slice(-23), { key, card, day: turn.day, photoId: S.photoId + 1, photo: card.variant === 'product' && card.photoMode!=='generate' ? turn.attachment : undefined }]
     : S.made;
   const retained = new Set(made.map(m => artKey(m.card, m.photoId)));
   set({
-    ...(wrote ? { notices: [], data, seen: saveData(data), undoState: turn.base, undoKey: card ? key : 0 } : {}),
+    ...(wrote ? { notices: newNotices(data), data, seen: saveData(data), undoState: turn.base, undoKey: card ? key : 0 } : {}),
     view: card ? { key, show: card } : null,
     share: card && canShare(card) ? card : null,
     made,
+    photoId:card?.kind==="poster"?S.photoId+1:S.photoId,
     art: Object.fromEntries(Object.entries(S.art).filter(([key]) => retained.has(key))),
     chips: labels && labels === lastChipKey && answer!==p.choose ? [] : chips,
     me: text,
@@ -693,6 +767,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
   let answer = '';
   let card: Card | undefined;
   let chips: Chip[] = [];
+  let memo: string | undefined;
   let failed = false;
   let result: { state: State; wrote: boolean } | undefined;
   let undo = false;
@@ -706,6 +781,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
       }
       if (ev.type === 'say') answer = ev.text;
       if (ev.type === 'chips') chips = ev.chips.slice(0, 4);
+      if (ev.type === 'memo') memo = ev.text;
       if (ev.type === 'state') result = ev;
     });
     if (!result || failed || !answer || req.state !== S.data || lang !== S.lang) throw Error();
@@ -719,12 +795,12 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
       const profile=result.state.profile;
       result.state={...result.state,profile:{...profile,voice:profile.voice ?? S.contact.voice,assistant:profile.assistant ?? S.contact.assistant}};
     }
-    const turn = { via,duration,clip,attachment: attachment?.blob, base: req.state, data: result.state, text, answer, chips, card, expires: Date.now() + 120000, day: today };
+    const turn = { memo,via,duration,clip,attachment: attachment?.blob, base: req.state, data: result.state, text, answer, chips, card, expires: Date.now() + 600000, day: today };
     if (!result.wrote) return publish(turn, false);
     const created=result.state.orders.filter(o=>!req.state.orders.some(prev=>prev.id===o.id));
     if(created.length===1 && /make\s*up|मेकअप/i.test(text) && !/meh[ae]?ndi|henna|मेहं?दी/i.test(text)
       && /meh[ae]?ndi|henna|मेहं?दी/i.test(created[0].item) && !/make\s*up|मेकअप/i.test(created[0].item)){
-      const explain=lang==='hi'?'Aapne makeup bola tha. Mehndi save nahi ki. Makeup ka daam aur waqt phir se boliye.':'You said makeup. I didn’t save the mehndi booking. Please repeat the makeup price and time.';
+      const explain=lang==='hi'?'आपने मेकअप कहा था। मेकअप का दाम और समय बता दीजिए।':'You said makeup. I didn’t save the mehndi booking. Please repeat the makeup price and time.';
       remember(text,explain,attachment?.blob);
       set({pending:attachment});
       reply(explain);
@@ -756,6 +832,13 @@ export function retryLast(): void {
 // ---- wiring ----
 
 if (typeof window !== 'undefined') {
+  // The stage build opens on the parlour, in Hindi, the first time; later loads keep the shop that was chosen.
+  if (STAGE && !read(ACCOUNT_KEY)) {
+    write(LANG_KEY, 'hi');
+    S = { ...S, lang: 'hi' };
+    openAccount('rita');
+  }
+  if (STAGE && S.account) S = { ...S, greet: S.greet + 1 };
   restoreChat();
   refreshToday();
   window.addEventListener('online', () => void refreshHealth());

@@ -8,12 +8,15 @@ import type { Order } from '../../shared/types.js';
 import { addDays } from '../../shared/dates.js';
 import { customerKey, ledgerCard, monthTotals } from '../../shared/select.js';
 import { describeActivity } from '../../shared/activity.js';
-import { LEAVE_DEMO, STRINGS } from '../../shared/strings.js';
+import { LEAVE_DEMO, PANEL, SHOP_NAMES, STRINGS, SWITCH_SHOP, fill, type Panel } from '../../shared/strings.js';
+import { SHOPS, seedShop } from '../../shared/seed.js';
 import type { Ctx } from './cards';
 import {
   clearAll,
   loadShop,
+  switchShop,
   openCard,
+  STAGE,
   setLang,
   setSpeaker,
   setTheme,
@@ -40,16 +43,16 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange(
 }
 
 
-export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void;search():void}){
+export function History({st,ctx,onClose,search,start}:{st:Store;ctx:Ctx;onClose():void;search():void;start?:keyof Panel}){
   const {lang,data,today}=st,{s,u}=ctx,p=data.profile,profile=p;
   const [askClear,setAskClear]=useState(false);
-  const name=display(assistant(p,st.contact),lang),hi=lang==='hi';
+  const name=display(assistant(p,st.contact,st.lang),lang),w=PANEL[lang];
   const t=(v:string)=>display(v,lang,name);
   const who=(v:string)=>t(person(v,lang,p));
-  const tailor=/tailor|silai|boutique|stitch|suit|blouse|सिलाई|दर्जी/i.test(p?.work??'')||data.customers?.some(c=>c.fields.some(f=>/waist|kamar|chest|seena|कमर|सीना/i.test(f.label)));
+  const tailor=/tailor|silai|boutique|stitch|suit|blouse|सिलाई|दर्जी|शिलाई|शिवण|સિલાઈ|દરજી|ਸਿਲਾਈ|ਦਰਜ਼ੀ|தையல்|టైలర్|కుట్టు/i.test(p?.work??'')||data.customers?.some(c=>c.fields.some(f=>/waist|kamar|chest|seena|कमर|सीना/i.test(f.label)));
   const slot=!tailor&&(p?.schedule==='slot'||data.orders.some(o=>o.time)||/parlo|salon|mehndi|पार्लर|मेहंदी/i.test(p?.work??''));
-  const tabs=['Khata',slot?'Booking':'Order',...(tailor?['Naap']:slot?['Rate card']:[]),'Customer',...(!slot&&data.items.length?['Rate card']:[]),hi?'Saara hisaab':'History','Settings'];
-  const [tab,choose]=useState(0);
+  const tabs:(keyof Panel)[]=['ledger',slot?'booking':'order',...(tailor?['measure' as const]:slot?['rates' as const]:[]),'customer',...(!slot&&data.items.length?['rates' as const]:[]),'history','settings'];
+  const [tab,choose]=useState(()=>Math.max(0,start?tabs.indexOf(start):0));
   const list=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(list.current)list.current.scrollTop=0;quiet()},[tab]);
   const current=tabs[tab], month=monthTotals(data,today);
@@ -64,50 +67,50 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
     return action?<button className="ba-rowi" onClick={action}>{content}</button>:<div className="ba-rowi">{content}</div>
   }
   function amount(n:number,tag?:boolean){
-    return <><span className="ba-amt">{cash(n)}</span>{tag!=null&&<span className={'bn-chip bn-chip--'+(tag?'due':'paid')}>{tag?(hi?'baaki':'due'):(hi?'mil gaya':'paid')}</span>}</>
+    return <><span className="ba-amt">{cash(n)}</span>{tag!=null&&<span className={'bn-chip bn-chip--'+(tag?'due':'paid')}>{tag?w.due:w.paid}</span>}</>
   }
   const openJob=(o:Order)=>()=>pick({kind:'order',order:o,balance:balanceOf(o)});
   const jobs=todayCard(data,today);
   const work=[...jobs.due,...jobs.upcoming,...data.orders.filter(o=>o.status==='open'&&o.due>addDays(today,7)).sort((a,b)=>a.due.localeCompare(b.due))];
   const next=work.find(o=>o.due>today||o.due===today&&(!o.time||o.time>=new Date().toTimeString().slice(0,5)))??work[0];
   const timeline=data.ledger.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date)).filter(e=>e.kind==='in');
-  const empty=<p className="ba-rowi">{hi?'Abhi kuch nahi hai.':'Nothing here yet.'}</p>;
+  const empty=<p className="ba-rowi">{w.nothing}</p>;
   return <div className="bn-root shell book">
-    <header className="bn-header"><button className="bn-iconbtn" aria-label="Back" onClick={onClose}><ArrowLeft/></button>
-      <div className="bn-header__text"><div className="bn-header__name">Hisaab</div><div className="bn-header__status">{t([p?.name,p?.work].filter(Boolean).join(' '))}</div></div>
-      <button className="bn-iconbtn" aria-label="Search" onClick={search}><Search/></button></header>
-    <nav className="ba-tabs">{tabs.map((v,i)=><button className={'ba-tab'+(i===tab?' is-on':'')} key={v} aria-pressed={i===tab} onClick={e=>{choose(i);e.currentTarget.scrollIntoView({inline:'nearest',block:'nearest'})}}>{v==='Settings'?<Settings aria-label="Settings"/>:v}</button>)}</nav>
+    <header className="bn-header"><button className="bn-iconbtn" aria-label={w.back} onClick={onClose}><ArrowLeft/></button>
+      <div className="bn-header__text"><div className="bn-header__name">{w.title}</div><div className="bn-header__status">{t([p?.name,p?.work].filter(Boolean).join(' '))}</div></div>
+      <button className="bn-iconbtn" aria-label={w.search} onClick={search}><Search/></button></header>
+    <nav className="ba-tabs">{tabs.map((v,i)=><button className={'ba-tab'+(i===tab?' is-on':'')} key={v} aria-pressed={i===tab} onClick={e=>{choose(i);e.currentTarget.scrollIntoView({inline:'nearest',block:'nearest'})}}>{v==='settings'?<Settings aria-label={w.settings}/>:w[v]}</button>)}</nav>
     <div className="ba-info" ref={list}>
       {tab===0&&<>
         <button className="ba-block" onClick={()=>pick(ledgerCard(data,today))}>
-          <div className="ba-lab">{new Date(today+'T12:00:00Z').toLocaleString(hi?'en-IN':lang,{month:'long',timeZone:'UTC'})}</div>
-          <div className="ba-three">{[[hi?'Aaye':s.cameIn,month.in],[hi?'Kharch':s.spent,month.out],[hi?'Bache':s.saved,month.in-month.out]].map(([label,n])=><div key={label}><span>{t(String(label))}</span><b>{cash(+n)}</b></div>)}</div>
+          <div className="ba-lab">{new Date(today+'T12:00:00Z').toLocaleString(lang+'-IN',{month:'long',timeZone:'UTC'})}</div>
+          <div className="ba-three">{[[w.came,month.in],[w.spent,month.out],[w.kept,month.in-month.out]].map(([label,n])=><div key={label}><span>{t(String(label))}</span><b>{cash(+n)}</b></div>)}</div>
         </button>
-        <div className="ba-sec">{hi?'Kiska baaki':t(u.whoOwes)}<span className="ba-right">{amount(month.pending)}</span></div>
+        <div className="ba-sec">{t(w.owes)}<span className="ba-right">{amount(month.pending)}</span></div>
         {customers.filter(c=>c.balance>0).map(c=>{
           const o=data.orders.find(o=>customerKey(o.customer)===customerKey(c.name)&&balanceOf(o)>0);
-          return <div key={c.name}>{item(who(c.name),o?o.item+', '+when(o.due,lang).split(', ').pop():'',amount(c.balance,true),()=>{expand([c.name]);choose(tabs.indexOf('Customer'))})}</div>
+          return <div key={c.name}>{item(who(c.name),o?o.item+', '+when(o.due,lang).split(', ').pop():'',amount(c.balance,true),()=>{expand([c.name]);choose(tabs.indexOf('customer'))})}</div>
         })}
-        <div className="ba-sec">{hi?'Haal hi mein mila':t(s.received)}</div>
+        <div className="ba-sec">{t(w.recent)}</div>
         {!timeline.length&&empty}
         {timeline.slice(0,10).map(e=>{
           const o=data.orders.find(o=>o.id===e.orderId);
-          return <div key={e.id}>{item(o?who(o.customer):e.note,[e.date===today?(hi?'Aaj':s.today):e.date===addDays(today,-1)?(hi?'Kal':u.yesterday):when(e.date,lang).split(', ').pop(),methodLabel(e.method,lang)].filter(Boolean).join(', '),amount(e.amount,false),o?openJob(o):undefined)}</div>
+          return <div key={e.id}>{item(o?who(o.customer):e.note,[e.date===today?s.today:e.date===addDays(today,-1)?u.yesterday:when(e.date,lang).split(', ').pop(),methodLabel(e.method,lang)].filter(Boolean).join(', '),amount(e.amount,false),o?openJob(o):undefined)}</div>
         })}
       </>}
       {tab===1&&<>
-        {next?<div className="ba-block"><div className="ba-lab">{hi?'Agli':'Next'} {current}</div><div className="ba-big">{when(next.due,lang,today).split(',')[0]} {next.time&&hour(next.time,lang)}, {who(next.customer)}</div><span className="ba-sub">{t(next.item)}</span></div>:empty}
+        {next?<div className="ba-block"><div className="ba-lab">{w.next}</div><div className="ba-big">{when(next.due,lang,today).split(',')[0]} {next.time&&hour(next.time,lang)}, {who(next.customer)}</div><span className="ba-sub">{t(next.item)}</span></div>:empty}
         {work.map((o,i)=><div key={o.due+'/'+o.id}>
           {o.due!==work[i-1]?.due&&<div className="ba-sec">{when(o.due,lang,today)}</div>}
-          {item(who(o.customer),o.item,o.planId?<ChevronRight/>:amount(balanceOf(o)||o.total,balanceOf(o)?true:o.paid&&!balanceOf(o)?false:undefined),o.planId?()=>choose(tabs.indexOf('Customer')):openJob(o),o.time&&hour(o.time,lang))}
+          {item(who(o.customer),o.item,o.planId?<ChevronRight/>:amount(balanceOf(o)||o.total,balanceOf(o)?true:o.paid&&!balanceOf(o)?false:undefined),o.planId?()=>choose(tabs.indexOf('customer')):openJob(o),o.time&&hour(o.time,lang))}
         </div>)}
       </>}
-      {current==='Naap'&&<div className="measurements">{!dated.length&&empty}{dated.map((c,i)=>{
+      {current==='measure'&&<div className="measurements">{!dated.length&&empty}{dated.map((c,i)=>{
         const desc=[latest(c.name)?.item,when(c.updated,lang).split(', ').pop()].filter(Boolean).join(', ');
         return i<2||expanded.includes(c.name)?<button className="ba-naap" key={c.name} onClick={()=>pick({kind:'details',customer:c})}><span className="ba-name">{who(c.name)}</span><span className="ba-sub">{t(desc)}</span><Grid fields={c.fields.map(f=>({label:t(f.label),value:t(f.value)}))}/></button>:<div key={c.name}>{item(who(c.name),desc,<ChevronRight/>,()=>expand([...expanded,c.name]))}</div>
       })}</div>}
-      {current==='Rate card'&&(!data.items.length?empty:data.items.map(i=><div key={i.id}>{item(i.name,i.unit,amount(i.price),()=>pick({kind:'catalog',items:[i]}))}</div>))}
-      {current==='Customer'&&(!customers.length?empty:customers.map(c=>{
+      {current==='rates'&&(!data.items.length?empty:data.items.map(i=><div key={i.id}>{item(i.name,i.unit,amount(i.price),()=>pick({kind:'catalog',items:[i]}))}</div>))}
+      {current==='customer'&&(!customers.length?empty:customers.map(c=>{
         const details=dated.find(d=>customerKey(d.name)===customerKey(c.name));
         const all=data.orders.filter(o=>customerKey(o.customer)===customerKey(c.name));
         return <div key={c.name}>{item(who(c.name),latest(c.name)?.item??'',amount(c.balance,c.balance?true:undefined),()=>expand(expanded.includes(c.name)?[]:[c.name]))}
@@ -118,10 +121,10 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
           </div>}</div>
       }))}
       {tab===tabs.length-2&&<><Book ctx={ctx} close={onClose}/>
-        {st.activity.slice().reverse().map(a=>{const v=describeActivity(a,lang);return v&&<div key={a.id}>{item(t(v),a.day+' · '+a.time,'#'+a.id,()=>replay(v))}</div>})}
+        {st.activity.slice().reverse().map(a=>{const v=describeActivity(a,lang);return v&&<div key={a.id}>{item(t(v),a.day+', '+a.time,'#'+a.id,()=>replay(v))}</div>})}
         {st.made.map(m=><div key={m.key}>{item(m.card.title,m.day,<ChevronRight/>,()=>pick(m.card))}</div>)}
       </>}
-      {current==='Settings'?<div className="settings">
+      {current==='settings'?<div className="settings">
             <Contact />
             {!st.practice && <Pin />}
             <div className="set-row set-row--stack">
@@ -129,7 +132,7 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
               <span className="langs">
                 {LANGS.map((l) => (
                   <button type="button" className="pill" key={l} lang={l} aria-pressed={l === st.lang} onClick={() => setLang(l)}>
-                    {l==='hi'?'Hindi':STRINGS[l].name}
+                    {l==='hi'?'हिन्दी':STRINGS[l].name}
                   </button>
                 ))}
               </span>
@@ -152,16 +155,22 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
                 />
               </label>
             ) : null}
-            <Switch label={hi?'Jawaab padhkar sunayein':t(s.speaker)} on={st.speaker} onChange={setSpeaker} />
-            <Switch label={hi?'Gehra rang':t(u.dark)} on={st.theme === 'dark'} onChange={(on) => setTheme(on ? 'dark' : 'light')} />
-            <button type="button" className="set-row" onClick={then(() => loadShop('sunita'))}>
-              {t(s.seeSunita)}
-            </button>
-            <button type="button" className="set-row" onClick={then(() => loadShop('rita'))}>
-              {t(s.seeRita)}
-            </button>
-            {st.practice&&<button className="set-row" disabled={st.busy||st.reviewing} onClick={then(nextMorning)}>{hi?'Agla din':'Next day'} · {st.today}</button>}
-            {st.practice ? (
+            <Switch label={t(s.speaker)} on={st.speaker} onChange={setSpeaker} />
+            <Switch label={t(u.dark)} on={st.theme === 'dark'} onChange={(on) => setTheme(on ? 'dark' : 'light')} />
+            <div className="set-row set-row--stack shops">
+              <span className="label">{t(SWITCH_SHOP[lang])}</span>
+              {SHOPS.map(k=>{
+                const shop=seedShop(k,today,lang).profile;
+                const on=!st.practice&&st.account===k;
+                return <button type="button" className="ba-rowi" key={k} aria-pressed={on} disabled={st.busy}
+                  onClick={then(()=>{if(STAGE)void switchShop(k);else loadShop(k)})}>
+                  <span className="ba-main"><span className="ba-name">{t(SHOP_NAMES[lang][k])}</span><span className="ba-sub">{t([shop?.work,shop?.town].filter(Boolean).join(', '))}</span></span>
+                  <span className="ba-right">{on?'✓':<ChevronRight/>}</span>
+                </button>
+              })}
+            </div>
+            {st.practice&&!STAGE&&<button className="set-row" disabled={st.busy||st.reviewing} onClick={then(nextMorning)}>{w.nextDay}, {when(st.today,lang)}</button>}
+            {st.practice&&!STAGE ? (
               <button type="button" className="set-row" onClick={then(clearAll)}>{t(LEAVE_DEMO[st.lang])}</button>
             ) : askClear ? (
               <div className="set-row set-row--stack" role="alert">
@@ -177,15 +186,15 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
               </div>
             ) : (
               <button type="button" className="set-row" onClick={() => setAskClear(true)}>
-                {hi?'Sab mitaayein':t(s.clear.label)}
+                {t(s.clear.label)}
               </button>
             )}
             <button type="button" className="set-row" onClick={() => pick({ kind: 'help' })}>
               {t(s.whatCan)}
             </button>
-            {st.brain === 'demo' ? <p className="label demo-note">{t(s.demo)}</p> : null}
-          </div>:<button className="ba-rowi" onClick={()=>st.speaking?quiet():replay(list.current?.innerText??current)} aria-label="Play"><Volume2/>{hi?'Suno':'Play'}</button>}
+            {st.brain === 'demo' && !STAGE ? <p className="label demo-note">{t(s.demo)}</p> : null}
+          </div>:<button className="ba-rowi" onClick={()=>st.speaking?quiet():replay(list.current?.innerText??w[current])} aria-label={w.play}><Volume2/>{w.play}</button>}
     </div>
-    <button className="ba-hint" onClick={onClose}>{hi?'Kuch badalna ho toh '+name+' ko boliye':'To make changes, ask '+name}</button>
+    <button className="ba-hint" onClick={onClose}>{fill(w.hint,{name})}</button>
   </div>
 }

@@ -114,3 +114,50 @@ button.ba-block{width:calc(100% - 2 * var(--space-4))}
 .bn-root .bn-wave{width:100%}
 .bn-root .bn-wave i{flex:0 1 var(--bar-w);min-width:2px}
 .bn-root .bn-input--rec .bn-wave{width:60px}
+
+:lang(hi) .bn-root{font-family:var(--font-ui),"Anek Devanagari"}
+:lang(hi) .ba-sec,:lang(hi) .ba-lab,:lang(hi) .bn-card__label{letter-spacing:normal;font-size:14px;line-height:20px}
+:lang(hi) .bn-text,:lang(hi) .ba-said{line-height:1.5}
+:lang(hi) .ba-said{font-size:16px}
+@media (min-width:600px) and (min-height:520px) and (hover:hover) and (pointer:fine){
+  body{overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#f3f2ef,#d9d7d2 85%)}
+  [data-theme=dark] body{background:radial-gradient(ellipse at 50% 35%,#2a2a2c,#121213 85%)}
+  #root{display:grid;place-items:center;position:fixed;inset:0}
+  .shell{
+    position:absolute;width:430px;height:932px;transform:scale(var(--phone-scale));
+    border-radius:55px;box-shadow:0 0 0 2px #0b0b0c,0 0 0 3px #4a4844,0 0 0 6px #a7a39b,0 0 0 7px #d6d2c9,0 0 0 8px #5f5c56,0 34px 80px -8px rgb(42 33 14 / .31);
+    transform-origin:center;contain:layout paint;
+    box-sizing:border-box;padding:52px 0 22px;isolation:isolate
+  }
+  .shell:before{content:"";position:absolute;inset:0 0 auto;height:53px;background:var(--header);z-index:-1}
+  .shell:after{content:"";position:absolute;top:11px;left:50%;transform:translateX(-50%);width:126px;height:37px;border-radius:30px;background:radial-gradient(circle at 108px 50%,#20283a 1px,#0d1016 4px,var(--ink) 6px);pointer-events:none}
+  .shell:has(.chat-wall),.shell:has(.query-wall){background:var(--wallpaper)}
+  .shell .bn-header{padding-inline:14px}
+  .shell .chat-header{padding-left:20px}
+  .shell .ba-dock{padding-bottom:12px}
+  .shell .bn-thread{scrollbar-width:none}
+  #root:after{content:"";position:absolute;pointer-events:none;top:calc(50% + 452px * var(--phone-scale));width:calc(144px * var(--phone-scale));height:calc(5px * var(--phone-scale));background:var(--ink);border-radius:var(--radius-full)}
+  [data-theme=dark] #root:after{background:var(--text-muted)}
+}
+
+.phone-status{display:none}
+@media (min-width:600px) and (min-height:520px) and (hover:hover) and (pointer:fine){
+ .phone-status{position:absolute;pointer-events:none;width:430px;top:calc(50% - 466px * var(--phone-scale));transform-origin:top;transform:scale(var(--phone-scale));height:56px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;padding:0 36px 0 54px;color:var(--ink);font:16px var(--font-ui)}
+ .phone-status span{display:flex;align-items:center;gap:6px}
+}
+
+/* The stage build's shop list beside the phone frame; only where the frame is drawn and there is room for it. */
+.shop-rail{display:none}
+@media (min-width:1080px) and (min-height:520px) and (hover:hover) and (pointer:fine){
+  .shop-rail{display:flex;flex-direction:column;gap:12px;position:fixed;top:50%;transform:translateY(-50%);right:calc(50% + 215px * var(--phone-scale) + 48px);width:260px;z-index:2}
+  .shop-card{display:flex;align-items:center;gap:14px;text-align:left;padding:14px 16px;border-radius:18px;border:1px solid rgb(0 0 0 / .08);background:rgb(255 255 255 / .72);color:var(--ink);font:15px/1.35 var(--font-ui),"Anek Devanagari";cursor:pointer;box-shadow:0 10px 24px -14px rgb(42 33 14 / .35);transition:transform .15s,box-shadow .15s,background .15s}
+  .shop-card:hover{transform:translateX(4px);background:#fff}
+  .shop-card:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  .shop-card.is-on{background:var(--header,#fdf380);border-color:var(--ink);box-shadow:0 12px 28px -12px rgb(42 33 14 / .45)}
+  .shop-card__mark{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff;font-weight:700;font-size:18px}
+  .shop-card__text{display:flex;flex-direction:column;min-width:0}
+  .shop-card__text b{font-size:16px}
+  .shop-card__text span{opacity:.7;font-size:13px}
+  [data-theme=dark] .shop-card{background:rgb(255 255 255 / .08);color:#f3f2ef;border-color:rgb(255 255 255 / .12)}
+  [data-theme=dark] .shop-card.is-on{background:var(--header,#fdf380);color:var(--ink)}
+}

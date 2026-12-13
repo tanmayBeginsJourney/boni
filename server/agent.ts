@@ -9,7 +9,9 @@ import { LANGS } from '../shared/types.js';
 import { formatDay, formatTime, isIsoDay, weekdayKey } from '../shared/dates.js';
 import { balanceOf, insights, isCosted, monthTotals } from '../shared/select.js';
 import { profitAt } from '../shared/pricing.js';
-import { chip, fallbackLine, line } from '../shared/lines.js';
+import { chip, fallbackLine, line, listOf } from '../shared/lines.js';
+import { missingNaap } from '../shared/naap.js';
+import { fillHeld, heldMemo, lastHeld, type Held } from './held.js';
 import { SYSTEM_PROMPT } from './prompt.js';
 import { isToolName, runTool, toolDefinitions, type Ctx } from './tools.js';
 import { asciiDigits, brainTurn, plan, priorHistory, spokenNumbers } from './brain.js';
@@ -83,7 +85,7 @@ const stateSchema = z.object({
       upi: z.string().optional(),
       hourlyRate: money.optional(),
       schedule: z.enum(['deadline','slot']).optional(), repeat: z.boolean().optional(),
-      started: iso.optional(), assistant: z.string().max(60).optional(),
+      started: iso.optional(), billDay: z.number().int().min(0).max(6).optional(), assistant: z.string().max(60).optional(),
       voice: z.enum(['female','male']).optional(), tone: z.enum(['respectful','casual']).optional(),
     })
     .nullable(),
@@ -414,10 +416,85 @@ function demoTurn(req: TurnRequest, emit: Emit, fellBack: boolean, error?: strin
   return { brain: 'demo', fellBack, guardReplaced: false, calls, say: t.say, chips: [], state: t.state, wrote: t.wrote, modelCalls: 0, guardRewrites: 0, languageRetries: 0, serverShow: false, error };
 }
 
+const READ_ONLY = new Set(['ask', 'show', 'calculate', 'find_tutorial']);
+
+const CASH = /^(कैश|कॅश|नकद|नगद|cash|nakad|nagad)$/i;
+const UPI = /^(पेटीएम|पेटिएम|यूपीआई|गूगल\s?पे|फ़ोनपे|फोनपे|ऑनलाइन|paytm|upi|gpay|phonepe|online)$/i;
+
+/** Amounts with the way each was paid: "500 कैश और 1500 पेटीएम" is two. */
+export function splitPayments(text: string): { amount: number; method: 'cash' | 'upi' }[] {
+  const words = asciiDigits(text).replace(/[₹,।.!?]/g, ' ').split(/\s+/).filter(Boolean);
+  const out: { amount: number; method: 'cash' | 'upi' }[] = [];
+  for (let i = 0; i < words.length; i++) {
+    if (!/^\d+$/.test(words[i])) continue;
+    const near = words.slice(i + 1, i + 4);
+    const method = near.find(w => CASH.test(w)) ? 'cash' : near.find(w => UPI.test(w)) ? 'upi' : null;
+    if (method) out.push({ amount: Number(words[i]), method });
+  }
+  return out;
+}
+
+function missedPayment(req: TurnRequest, ctx: Ctx): { state: State; card: Card; calls: ToolCall[] } | null {
+  let p: ReturnType<typeof plan>;
+  try { p = plan(req); } catch { return null; }
+  if (p.kind !== 'tool' || p.tool !== 'record_payment') return null;
+  const base = p.input as Record<string, unknown>;
+  const parts = splitPayments(req.text);
+  const inputs = parts.length >= 2 ? parts.map(x => ({ ...base, amount: x.amount, method: x.method })) : [base];
+  let state = req.state;
+  let card: Card | undefined;
+  const calls: ToolCall[] = [];
+  for (const input of inputs) {
+    const out = runTool('record_payment', state, input, ctx);
+    if (out.result.error !== undefined || out.ask) return null;
+    state = out.state;
+    calls.push({ name: 'record_payment', input, result: out.result });
+    card = out.card ?? card;
+  }
+  return card && state !== req.state ? { state, card, calls } : null;
+}
+
+/** Her short answer completes the change held by the last reply. Null when it does not, and the model takes the turn. */
+function resumeHeld(req: TurnRequest, emit: Emit): TurnTrace | null {
+  const held = lastHeld(req);
+  const filled = held && fillHeld(held, req.text);
+  if (!held || !filled) return null;
+  const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState, activity: req.activity };
+  let state = req.state;
+  let card: Card | undefined;
+  let tool: ToolName | undefined;
+  const calls: ToolCall[] = [];
+  for (const c of filled) {
+    if (!isToolName(c.name)) return null;
+    const out = runTool(c.name, state, c.input, ctx);
+    if (out.result.error !== undefined || out.ask) return null;
+    state = out.state;
+    calls.push({ name: c.name, input: c.input, result: out.result });
+    if (out.card) { card = out.card; tool = c.name; }
+  }
+  if (state === req.state || missingNaap(req.state, state, req.lang)) return null;
+  const say = card ? fallbackLine(card, req.lang, { today: req.today, seed: req.text }) : line('unsure', req.lang, {}, req.text);
+  if (card && tool) emit({ type: 'card', card, tool });
+  emit({ type: 'say', text: say });
+  emit({ type: 'chips', chips: [] });
+  emit({ type: 'state', state, wrote: true });
+  return { brain: hasKey() ? 'claude' : 'demo', fellBack: false, guardReplaced: false, calls, say, chips: [], state, wrote: true, modelCalls: 0, guardRewrites: 0, languageRetries: 0, serverShow: false };
+}
+
 /** Runs one validated turn. Never throws: a model failure falls back to the rule parser. */
 export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: string; forceDemo?: boolean } = {}): Promise<TurnTrace> {
   const b = BUSINESS[req.lang];
+  const priceChange = /^(?:(?:please|ज़रा|जरा|थोड़ा|thoda|zara)\s+)?(?:da+m|rate|price|दाम|रेट|कीमत)\s+(badha+|badha+o|badha+na|badhao|badha|बढ़ा|बढा|बढ़ाओ|बढाओ|घटा|घटाओ|कम|ghatao|ghata|kam)(?:\s*(?:karo|kar|कर|करो))?(?:\s*(?:do|dijiye|dijie|dijiyeji|दो|दीजिए|दीजिये|दें|please))?[.!।?]*$/iu.exec(req.text.trim());
+  if(!req.photo && req.lang==='hi' && priceChange){
+    const down=/कम|घट|kam|ghat/i.test(priceChange[1]);
+    const say=down?'हाँ जी, कितने रुपये कम करूँ?':'हाँ जी, कितने रुपये बढ़ाऊँ?';
+    emit({type:'say',text:say});
+    emit({type:'state',state:req.state,wrote:false});
+    return {brain:hasKey()&&!opts.forceDemo?'claude':'demo',fellBack:false,guardReplaced:false,calls:[],say,chips:[],state:req.state,wrote:false,modelCalls:0,guardRewrites:0,languageRetries:0,serverShow:false};
+  }
   if (!req.photo && [b.kept,b.returned].some(k => req.text.replace(/ #\d+$/, '') === k)) return demoTurn(req,emit,false);
+  const resumed = !req.photo && resumeHeld(req, emit);
+  if (resumed) return resumed;
   if (opts.forceDemo || !hasKey()) return demoTurn(req, emit, false);
 
   const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState, activity: req.activity };
@@ -426,13 +503,17 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   const history = priorHistory(req);
   while (history.length && history[0].role !== 'user') history.shift();
 
-  const want = replyLanguage(req.text, req.lang);
+  const detected = replyLanguage(req.text, req.lang);
+  // Under Hindi nothing is shown or said in romanized Hindi: Latin-letter Hindi (often a speech-to-text
+  // transcript) is answered in Devanagari. Only a message that is itself English stays English.
+  const want = req.lang==='hi' && detected.script==='latin' && detected.label!=='English'
+    ? { label:'Spoken Hindi in Devanagari script. No romanized Hindi, even though her words came in Latin letters; write names in Devanagari too.',script:'deva' as const } : detected;
   const replyTag = `<reply_in>${want.label}</reply_in>`;
   // Her last few replies from Saathi, so this one does not open or run the same way.
-  const recent = [...new Set(history.filter((m) => m.role === 'assistant' && m.text.trim().split(/\s+/).length >= 3).map((m) => m.text.trim()))].slice(-3);
+  const recent = [...new Set(history.filter((m) => m.role === 'assistant' && m.text.trim().split(/\s+/).length >= 3).map((m) => m.text.replace(/<held>[\s\S]*?<\/held>/g, '').trim()))].slice(-3);
   const saidBefore = recent.length ? `<said_before>\n${recent.map((t) => `- ${t}`).join('\n')}\n</said_before>` : '<said_before>nothing yet</said_before>';
   // Said last, where the reply is about to be written: the few habits that make her sound like a person.
-  const reminder = `<reminder>Spoken aloud: at most two short sentences, under 30 words; a third only for advice or an explanation she asked for. Begin differently from every line in said_before, with a different sentence shape, and not with her name. For a greeting, thanks, small talk, a joke or a feeling: no rupee figures, and at most one passing mention of her work, often none.</reminder>`;
+  const reminder = `<reminder>Spoken aloud: at most two short sentences, under 30 words; a third only for advice or an explanation she asked for. Full spoken sentences, never a comma list of fields. If her intent is clear, act now without asking her to confirm. If a detail is missing, ask only for that detail, with no apology and no claim that something failed. No preamble or dot-separated lists. For a greeting, thanks, small talk, a joke or a feeling: no rupee figures, and at most one passing mention of her work, often none.</reminder>`;
   const closing = `${saidBefore}\n${reminder}\n${replyTag}`;
   const userText = req.photo && req.text === STRINGS[req.lang].photo
     ? 'Read this page. Extract legible details in the original units. For clear named measurements, a written order or a rate sheet propose the appropriate tool in one turn. Otherwise summarize what you see and ask one short question. Do not post screenshot payments.'
@@ -491,6 +572,8 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   const applied = new Map<string,Record<string,unknown>>();
   const facts: string[] = [stateBlock(req.state, { ...ctx, activity: undefined }), plainFacts(req.state, ctx), req.text, ...history.map((m) => m.text)];
   let lastCard: Card | undefined;
+  // Cards go out with the reply, so a change held back at the end of the turn shows nothing unsaved.
+  const cards: TurnEvent[] = [];
   let lastChips: Chip[] = [];
   let say = '';
   let asked: { question: string; options: string[] } | undefined;
@@ -568,7 +651,8 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
         if (req.photo && (use.name==='record_payment' || out.state.ledger.some(e=>(e.kind==='in'||e.refund) && !state.ledger.includes(e)))) {
           out={state,result:{error:'Image evidence cannot verify money received. Ask her to state the payment separately without the image.'}};
         }
-        if (out.card?.kind==='poster' && req.photo && out.card.variant==='product' && !out.card.photoMode) out.card.photoMode='generate';
+        // Her own product photo stays on her poster unless she asked for it to be improved or replaced.
+        if (out.card?.kind==='poster' && req.photo && out.card.variant==='product' && !out.card.photoMode) out.card.photoMode='original';
         if (out.card?.kind==='links' && !calls.some(c=>c.name==='find_tutorial')) {
           await searchLinks(out.card,deadline-Date.now());
           out.result = {query:out.card.query, source_links:out.card.results?.map(r=>new URL(r.url).hostname) ?? [], search_links_available:true};
@@ -598,7 +682,7 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
         if (out.card && isToolName(use.name)) {
           lastCard = out.card;
           lastChips = out.chips ?? [];
-          emit({ type: 'card', card: out.card, tool: use.name });
+          cards.push({ type: 'card', card: out.card, tool: use.name });
         }
         if (out.ask) asked = out.ask;
         results.push({ type: 'tool_result', tool_use_id: use.id, content: json, ...(out.result.error !== undefined ? { is_error: true } : {}) });
@@ -711,12 +795,44 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     guardReplaced = true;
     say = fallback();
   }
+  // Money she says she received is never just acknowledged: when the model wrote nothing and the rule
+  // parser reads a payment, record it (each part of a split payment with its own method).
+  if (state === req.state && !asked && !req.photo) {
+    const paid = missedPayment(req, ctx);
+    if (paid) {
+      state = paid.state;
+      calls.push(...paid.calls);
+      cards.length = 0;
+      cards.push({ type: 'card', card: paid.card, tool: 'record_payment' });
+      say = fallbackLine(paid.card, req.lang, { today: req.today, seed: req.text });
+      console.warn('[saathi] payment recorded by the rule parser');
+    }
+  }
+  // A garment order with all but one or two measurements is held, and only those are asked for.
+  const gap = state !== req.state ? missingNaap(req.state, state, req.lang) : null;
+  let held: Held | undefined;
+  if (gap) {
+    say = line('ask_naap', req.lang, { customer: gap.customer, parts: listOf(gap.missing, req.lang) });
+    held = { kind: 'naap', missing: gap.missing, calls: calls.filter(c => !READ_ONLY.has(c.name)).map(c => ({ name: c.name, input: c.input as Record<string, unknown> })) };
+    state = req.state;
+    chips = [];
+    cards.length = 0;
+  }
   say = tidy(say, want.script);
   const wrote = state !== req.state;
   if (!wrote && !asked && /(?:^(?:saved|recorded|booked|updated|logged)[.! ]*$|\b(?:i(?:'ve| have)? (?:saved|recorded|added|logged|booked|updated)|saved it|booking confirmed|likh liya|darj kar diya|save kar diya)\b|लिख लिया|दर्ज कर दिया|सेव कर दिया|नोंद केली|નોંધી લીધું|ਲਿਖ ਲਿਆ|சேமித்தேன்|నమోదు చేశాను)/iu.test(say)) {
     guardReplaced=true;
     say=fallback();
   }
+  // A change refused for a missing or clashing detail is held, not lost: the next turn gets the exact
+  // call back, so her answer ("रविवार सुबह 11 बजे", "7") completes it instead of starting over.
+  const refused = calls.filter(c => !READ_ONLY.has(c.name) && (c.result as { error?: unknown } | undefined)?.error);
+  if (!held && !wrote && refused.length) held = {
+    kind: refused.some(c => /clash/i.test(JSON.stringify(c.result))) ? 'clash' : 'other',
+    calls: refused.map(c => ({ name: c.name, input: c.input as Record<string, unknown> })),
+  };
+  if (held && !wrote) emit({ type: 'memo', text: heldMemo(held) });
+  for (const c of cards) emit(c);
   emit({ type: 'say', text: say });
   emit({ type: 'chips', chips });
   emit({ type: 'state', state, wrote });

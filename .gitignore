@@ -1,8 +1,10 @@
 node_modules
 web/dist
+web/dist-stage
 .vercel
 *.log
 .env*
 !.env.example
 *.zip
 saathi-master-prompt.md
+.stage-cache/

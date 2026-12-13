@@ -324,7 +324,7 @@ const priceBatch = def({
       date: ctx.today,
       kind: 'out',
       amount: rupees(c.batchCost),
-      note: `${item.name} · ${input.units} ${item.unit}`.trim(),
+      note: `${item.name}, ${input.units} ${item.unit}`.trim(),
     };
     const next: State = {
       ...state,
@@ -412,19 +412,20 @@ const priceService = def({
 const setPrice = def({
   name: 'set_price',
   description:
-    "Change her price list. step 'up' or 'down' raises or lowers an item's price one notch (use for \"दाम बढ़ाओ\", \"थोड़ा कम करो\"). price sets an exact price, and adds the item as a rate-card line if it is new (\"थ्रेडिंग 30 रुपये\"). remove deletes the item. Leave item out when she does not name one: the server uses her only item, or the one she priced last.",
+    "Change her price list. step 'up' or 'down' raises or lowers an item's price one notch only on an explicit one-step request. For a raise or cut with no amount, call with change 'raise' or 'lower' and the tool asks her how much. price sets an exact price, and adds the item as a rate-card line if it is new (\"थ्रेडिंग 30 रुपये\"). remove deletes the item. Leave item out when she does not name one: the server uses her only item, or the one she priced last.",
   schema: z.object({
     item: z.string().optional().describe('Item name. Reuse the exact name from state items when it exists. Leave out to mean her only item or the one priced last.'),
     price: z.number().positive().optional().describe('Exact new price in rupees'),
     material: z.object({label:z.string().trim().min(1),amount:z.number().int().positive()}).optional().describe('Replace a known ingredient cost and recompute margin at existing selling price, no new spend.'),
     step: z.enum(['up', 'down']).optional(),
+    change: z.enum(['raise', 'lower']).optional().describe('She asked to raise or lower the price without saying by how much or to what. The tool asks her how much; this is a question, not a failure.'),
     unit: z.string().optional().describe('Only for a new item sold by the piece'),
     remove: z.boolean().optional(),
   }),
   run(state, input, ctx) {
     const fallbackItem = input.item?.trim() ? null : state.items.length === 1 ? state.items[0] : input.step ? lastPricedItem(state) : null;
     const name = (input.item ?? fallbackItem?.name ?? '').trim();
-    if (!name) return fail(state, ctx, 'err_bad_input', 'Which item? Use ask, with her item names as options.');
+    if (!name) return { state, result: { asked: true, needs: 'item' }, ask: { question: line('ask_which_item', ctx.lang), options: state.items.slice(0, 4).map((i) => i.name) } };
     const existing = findItem(state, name);
     if (input.material) {
       if (!existing?.sheet || input.step || input.remove || input.price!=null) return fail(state,ctx,'err_bad_input','Which saved batch and material?');
@@ -475,7 +476,9 @@ const setPrice = def({
         item = { ...existing, price };
       }
     } else {
-      return fail(state, ctx, 'err_bad_input', 'Give a price, a step (up or down), or remove.');
+      // Nothing to set yet: that is a question for her, not an error. Nothing was attempted.
+      const key = input.change === 'lower' ? 'ask_lower' : input.change === 'raise' ? 'ask_raise' : 'ask_new_price';
+      return { state, result: { asked: true, needs: 'amount' }, ask: { question: line(key, ctx.lang, { item: existing?.name ?? name }), options: [] } };
     }
     const next = { ...state, items: upsertItem(state.items, item) };
     const costed = isCosted(item);
@@ -594,8 +597,11 @@ const addOrder = def({
     const alternatives = [...new Set([...state.orders.map(o=>o.customer),...(state.customers ?? []).map(c=>c.name)])].filter(n=>fold(n).includes(fold(customer)));
     if (customer && alternatives.length>1 && !alternatives.some(n=>fold(n)===fold(customer))) return noCustomer(state,ctx,customer);
     if (!customer) return fail(state, ctx, 'err_bad_input', 'The customer name is missing. Ask who the order is for.');
-    const due = resolveDay(input.day, ctx.today);
+    let due = resolveDay(input.day, ctx.today);
     if (!due) return fail(state, ctx, 'err_bad_day', `"${input.day}" is not a day this understands. Ask which day.`);
+    // "रविवार 11 बजे" said on a Sunday after 11 means next Sunday, not a time already gone.
+    const said = input.time ? parseTime(input.time) : null;
+    if (due === ctx.today && said && said < ctx.now.padStart(5, '0') && /^(mon|tue|wed|thu|fri|sat|sun)/i.test(String(input.day).trim())) due = addDays(due, 7);
     const wanted = (input.item ?? '').trim();
     const item = findItem(state, wanted) ?? (!wanted && state.items.length === 1 ? state.items[0] : null);
     const qty = input.qty ?? 1;
@@ -647,7 +653,7 @@ const addOrder = def({
       ...(details ? { customerFields: details.fields } : {}),
     };
     const ledger = advance > 0
-      ? [...state.ledger, { id: entryId(state.ledger), date: ctx.today, kind: 'in' as const, amount: advance, method: input.method, note: `${order.customer} · ${itemName}`, orderId: order.id }]
+      ? [...state.ledger, { id: entryId(state.ledger), date: ctx.today, kind: 'in' as const, amount: advance, method: input.method, note: `${order.customer}, ${itemName}`, orderId: order.id }]
       : state.ledger;
     const next: State = { ...state, orders: [...state.orders, order], ledger, nextOrderId: state.nextOrderId + 1 };
     const balance = balanceOf(order);
@@ -754,7 +760,7 @@ const recordPayment = def({
       const id = groupId ? `${groupId}.${++part}` : entryId(ledger);
       groupId ||= id;
       orders = orders.map((o) => (o.id === t.id ? { ...o, paid: o.paid + pay } : o));
-      ledger = [...ledger, { id, date: ctx.today, kind: 'in', amount: pay, method, note: `${name} · ${t.item}`, orderId: t.id }];
+      ledger = [...ledger, { id, date: ctx.today, kind: 'in', amount: pay, method, note: `${name}, ${t.item}`, orderId: t.id }];
     }
     const next: State = { ...state, orders, ledger };
     const last = orders.find((o) => o.id === lastId) as Order;
@@ -897,10 +903,10 @@ const businessReport = def({
         result.card.fee=w.fee;
         return result;
       }
-      case 'unpaid': return report(b.repeat,state.orders.filter(o=>o.period===day.slice(0,7)&&balanceOf(o)>0).map(o=>({label:o.customer+' · '+o.item,value:money(balanceOf(o))})));
+      case 'unpaid': return report(b.repeat,state.orders.filter(o=>o.period===day.slice(0,7)&&balanceOf(o)>0).map(o=>({label:o.customer+', '+o.item,value:money(balanceOf(o))})));
       case 'schedule': return report(formatDay(day,ctx.lang),[
-        ...state.orders.filter(o=>o.status==='open'&&o.due===day).map(o=>({label:o.customer+' · '+o.item,value:o.time ?? b.deadline})),
-        ...(state.plans ?? []).filter(p=>occurs(p,day)).map(p=>({label:p.customer+' · '+p.item,value:p.time ?? b.repeat}))].sort((a,b)=>a.value.localeCompare(b.value)));
+        ...state.orders.filter(o=>o.status==='open'&&o.due===day).map(o=>({label:o.customer+', '+o.item,value:o.time ?? b.deadline})),
+        ...(state.plans ?? []).filter(p=>occurs(p,day)).map(p=>({label:p.customer+', '+p.item,value:p.time ?? b.repeat}))].sort((a,b)=>a.value.localeCompare(b.value)));
     }
   }
 });
@@ -921,7 +927,7 @@ const promotion = def({
     if (!input.item || !item || !input.discount || input.discount >= item.price) return fail(state,ctx,'err_bad_input','Check current item and discount.');
     const price=item.price-input.discount;
     const rows=[{label:s.price,value:money(item.price)},{label:b.discount,value:money(input.discount)},{label:s.sellPrice,value:money(price)},{label:b.until,value:formatDay(day,ctx.lang)}];
-    return {state,card:{kind:'report',date:ctx.today,title:[state.profile?.name,input.festival,item.name].filter(Boolean).join(' · '),rows,image:true},result:{price,rows}};
+    return {state,card:{kind:'report',date:ctx.today,title:[state.profile?.name,input.festival,item.name].filter(Boolean).join(', '),rows,image:true},result:{price,rows}};
   }
 });
 
@@ -1004,7 +1010,7 @@ const updateOrder = def({
       const amount = input.amount ?? due;
       if (!amount || amount > due) return invalid('Refund exceeds the outstanding amount.');
       next.paid -= amount;
-      ledger = [...ledger, { id:entryId(ledger), date:ctx.today, kind:'out', refund:true, orderId:next.id, amount, method:input.method, note:next.customer + ' · ' + next.item }];
+      ledger = [...ledger, { id:entryId(ledger), date:ctx.today, kind:'out', refund:true, orderId:next.id, amount, method:input.method, note:next.customer + ', ' + next.item }];
     }
     if (input.day) {
       const due = resolveDay(input.day, ctx.today);
@@ -1147,7 +1153,7 @@ const makePoster = def({
         rates.set(fold(p.item),{id:itemId(p.item),name:p.item,unit:BUSINESS[ctx.lang].repeat,price:p.fee});
       }
       if(!rates.size) return fail(state,ctx,'err_bad_input','No matching plan to advertise.');
-      const title=[state.profile?.name,BUSINESS[ctx.lang].repeat].filter(Boolean).join(' · ');
+      const title=[state.profile?.name,BUSINESS[ctx.lang].repeat].filter(Boolean).join(', ');
       return {state,card:{kind:'poster',variant:'rate_card',title,lines:fill,items:[...rates.values()]},result:{made:'monthly',title,services:rates.size}};
     }
     const wantsCard = input.rate_card || (!named && state.profile?.kind === 'service' && state.items.length > 1);

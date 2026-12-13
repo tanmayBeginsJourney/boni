@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { State, TurnEvent, TurnRequest } from '../shared/types.js';
 import { EMPTY_STATE } from '../shared/types.js';
-import { seedShop } from '../shared/seed.js';
+import { pickleBook, seedShop } from '../shared/seed.js';
 import { chip, CHIP_LABELS, chipKeyOf, line } from '../shared/lines.js';
 import { brainTurn, plan, spokenNumbers } from '../server/brain.js';
 
 const TODAY = '2026-11-30'; // a Monday
-const seed = () => seedShop('sunita', TODAY);
+const seed = () => pickleBook(TODAY);
 
 const req = (text: string, state: State, more: Partial<TurnRequest> = {}): TurnRequest => ({
   text,
@@ -208,8 +208,10 @@ describe('the rest of the parser', () => {
       tool: 'add_order',
       input: { customer: 'पूजा', item: 'फेशियल', day: 'fri', time: '15:00' },
     });
-    const clash = turn('पूजा, फेशियल, शुक्रवार दोपहर 2 बजे', rita);
-    expect(clash.trace.say).toContain('कविता');
+    const booked = { ...rita, nextOrderId: 3, orders: [...rita.orders,
+      { id: 2, customer: 'पूजा', item: 'दुल्हन मेहंदी', qty: 1, due: '2026-12-05', time: '17:00', hours: 4, total: 2000, paid: 500, status: 'open' as const }] };
+    const clash = turn('नेहा, फेशियल, शनिवार शाम 6 बजे', booked);
+    expect(clash.trace.say).toContain('पूजा');
     expect(clash.trace.wrote).toBe(false);
   });
 

@@ -49,11 +49,11 @@ export function owed(order: Order): number {
   }
 }
 
-/** "आम का अचार · 10 जार", or the name alone for a single piece or visit. */
+/** "आम का अचार, 10 जार", or the name alone for a single piece or visit. */
 export function itemQty(o: Order, data: State): string {
   if (o.qty <= 1) return o.item;
   const unit = data.items.find((i) => i.name === o.item)?.unit;
-  return `${o.item} · ${o.qty}${unit ? ` ${unit}` : ''}`;
+  return `${o.item}, ${o.qty}${unit ? ` ${unit}` : ''}`;
 }
 
 export function orderWhen(o: Order, ctx: Pick<Ctx, 'lang' | 'today'>): string {
@@ -93,7 +93,7 @@ function PriceCard({ card, ctx }: Props<'price'>) {
   return (
     <>
       <div className="card-head">
-        <span>{costed && sheet ? `${it.name} · ${sheet.units} ${unit}` : it.name}</span>
+        <span>{costed && sheet ? `${it.name}, ${sheet.units} ${unit}` : it.name}</span>
         <span className="figure grad">{money(it.price)}</span>
       </div>
       {costed && sheet ? (
@@ -162,7 +162,7 @@ function PaymentCard({ card, ctx }: Props<'payment'>) {
 function Slot({ o, ctx }: { o: Order; ctx: Ctx }) {
   const { s } = ctx;
   const bal = owed(o);
-  const detail = [itemQty(o, ctx.data), o.hours ? fill(s.hours, { n: o.hours }) : ''].filter(Boolean).join(' · ');
+  const detail = [itemQty(o, ctx.data), o.hours ? fill(s.hours, { n: o.hours }) : ''].filter(Boolean).join(', ');
   return (
     <div className="slot">
       {o.time ? <span className="slot-time">{time(o.time, ctx.lang)}</span> : null}
@@ -213,9 +213,9 @@ function LedgerCard({ card, ctx }: Props<'ledger'>) {
       <Row label={s.stillOwed} value={money(card.pending)} />
       <Rule />
       {ctx.activity?.filter(a => (a.reverses || a.removed.length) && a.day.startsWith(card.month) && (a.removed.length || a.recorded.length || a.jobs.length)).reverse().map(a =>
-        <p className="card-note" key={a.id}>{a.day} · {a.time} · {describeActivity(a, ctx.lang)}</p>)}
+        <p className="card-note" key={a.id}>{a.day}, {a.time}, {describeActivity(a, ctx.lang)}</p>)}
       {card.entries.map(e => (
-        <Row key={e.id} label={[e.date, e.note, methodLabel(e.method, ctx.lang)].filter(Boolean).join(' · ')}
+        <Row key={e.id} label={[e.date, e.note, methodLabel(e.method, ctx.lang)].filter(Boolean).join(', ')}
           value={(e.kind === 'out' ? '−' : '+') + money(e.amount)} />
       ))}
     </>
@@ -230,7 +230,7 @@ function OwedCard({ ctx }: { ctx: Ctx }) {
     <section className="card">
       <span className="label">{ctx.u.whoOwes}</span>
       {owing.slice(0, 6).map((o) => (
-        <Row key={o.id} label={`${o.customer} · ${day(o.due, ctx.lang, ctx.today)}`} value={money(owed(o))} />
+        <Row key={o.id} label={`${o.customer}, ${day(o.due, ctx.lang, ctx.today)}`} value={money(owed(o))} />
       ))}
     </section>
   );
@@ -241,10 +241,10 @@ function CatalogCard({ card, ctx }: Props<'catalog'>) {
   return (
     <>
       <span className="card-title">{profile?.name ?? s.priceList}</span>
-      {profile ? <span className="label">{[profile.town, profile.work].filter(Boolean).join(' · ')}</span> : null}
+      {profile ? <span className="label">{[profile.town, profile.work].filter(Boolean).join(', ')}</span> : null}
       <Rule />
       {card.items.length ? (
-        card.items.map((it) => <Row key={it.id} label={it.unit ? `${it.name} · ${it.unit}` : it.name} value={money(it.price)} />)
+        card.items.map((it) => <Row key={it.id} label={it.unit ? `${it.name}, ${it.unit}` : it.name} value={money(it.price)} />)
       ) : (
         <p className="card-empty">{s.empty}</p>
       )}
@@ -261,7 +261,7 @@ function CustomersCard({ card, ctx }: Props<'customers'>) {
         card.rows.map((r) => (
           <Row
             key={r.name}
-            label={`${r.name} · ${fill(s.nOrders, { n: r.orders })}`}
+            label={`${r.name}, ${fill(s.nOrders, { n: r.orders })}`}
             value={r.balance > 0 ? fill(s.owes, { amt: money(r.balance) }) : s.paidUp}
           />
         ))
@@ -315,10 +315,10 @@ function PosterCard({ card, ctx }: Props<'poster'>) {
     return (
       <>
         <span className="card-title">{profile?.name || card.title}</span>
-        <span className="label">{[profile?.town, card.title || profile?.work].filter(Boolean).join(' · ')}</span>
+        <span className="label">{[profile?.town, card.title || profile?.work].filter(Boolean).join(', ')}</span>
         <Rule />
         {items.map((it) => (
-          <Row key={it.id} label={it.unit ? `${it.name} · ${it.unit}` : it.name} value={money(it.price)} />
+          <Row key={it.id} label={it.unit ? `${it.name}, ${it.unit}` : it.name} value={money(it.price)} />
         ))}
         {card.lines[0] ? <p className="card-note">{card.lines[0]}</p> : null}
         <Qr ctx={ctx} />
@@ -346,7 +346,7 @@ function PosterCard({ card, ctx }: Props<'poster'>) {
               {card.unit ? <span className="label"> / {card.unit}</span> : null}
             </span>
           ) : null}
-          {profile ? <span className="label">{[profile.name, profile.town].filter(Boolean).join(' · ')}</span> : null}
+          {profile ? <span className="label">{[profile.name, profile.town].filter(Boolean).join(', ')}</span> : null}
         </div>
         <Qr ctx={ctx} />
       </div>
@@ -517,5 +517,5 @@ export function posterCaption(card: CardOf<'poster'>, profile: Profile | null): 
     profile ? [profile.name, profile.town].filter(Boolean).join(', ') : '',
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }

@@ -1,6 +1,6 @@
 import type { Entry, State, Lang } from './types.js';
 import { balanceOf } from './select.js';
-import { BUSINESS, STRINGS, methodLabel, ACTIVITY } from './strings.js';
+import { BUSINESS, STRINGS, SAY, fill, methodLabel, ACTIVITY } from './strings.js';
 
 export type Activity = {
   id: number;
@@ -42,9 +42,9 @@ export function describeActivity(event: Activity, lang: Lang) {
   return [
     ...event.removed.map(e => describe(e, true)),
     ...event.recorded.map(e => describe(e, false)),
-    ...event.jobs.map(j => j.removed ? j.customer + ' · ' + j.item + ' · ' + s.undone :
+    ...event.jobs.map(j => j.removed ? fill(SAY[lang].removed, { who: j.customer, item: j.item }) :
       [j.customer,j.item,j.status==='cancelled' && s.status.cancelled,j.ready && BUSINESS[lang].ready,
         j.fulfilled && BUSINESS[lang].progress+' '+j.fulfilled,j.refundDue && BUSINESS[lang].refund+' ₹'+j.refundDue,
-        s.balance+' ₹'+j.due].filter(Boolean).join(' · ')),
+        j.due ? fill(SAY[lang].left, { amt: '₹' + j.due }) : s.paidUp].filter(Boolean).join(', ')),
   ].join('. ');
 }

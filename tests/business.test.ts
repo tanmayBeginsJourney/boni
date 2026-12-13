@@ -107,7 +107,7 @@ describe('monthly and weekly books',()=>{
     expect(weekly(a,ctx.today)).toMatchObject({jobs:0,fee:0,income:0});
     expect(monthTotals(a,ctx.today).pending).toBe(500);
     refuses(a,'import_balances',{rows:[row]});
-    expect(weekly(book(),ctx.today).fee).toBe(10);
+    expect(weekly(book(),ctx.today).fee).toBe(20);
   });
   it('limits nudges, suppresses repeats and preserves original rates',()=>{
     const a=run(book(),'promotion',{festival:'Fair',day:'2026-12-23'}).state;
@@ -137,7 +137,7 @@ it('shows actual service earnings for a named final price',()=>{
   expect(out.result).toMatchObject({suggested:540,keeps:150,price:500});
 });
 it('computes the free period and weekly fee brackets without billing',()=>{
-  for (const [jobs,fee] of [[0,0],[5,10],[6,30],[20,30],[21,50]]){
+  for (const [jobs,fee] of [[0,0],[5,20],[6,40],[14,40],[15,40],[16,50],[20,50],[21,53],[30,75]]){
     const data={...shop,orders:Array.from({length:jobs},(_,i)=>({...book().orders[0],id:i+1}))};
     expect(weekly(data,ctx.today).fee).toBe(fee);
     expect(weekly({...data,profile:{...data.profile!,started:'2026-12-01'}},ctx.today).fee).toBe(0);

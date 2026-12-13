@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { BUSINESS, OPTIONS, PERSONAL, money } from '../../shared/strings.js';
 import type { Lang } from '../../shared/types.js';
-import { replay } from './store';
+import { replay, STAGE } from './store';
 
 export function Fee({lang,amount,week}:{lang:Lang;amount:number;week:string}) {
   const [url,setUrl]=useState('');
@@ -12,11 +12,13 @@ export function Fee({lang,amount,week}:{lang:Lang;amount:number;week:string}) {
   useEffect(()=>{
     let active=true;
     setDone(false);
-    QRCode.toDataURL('BONI-DEMO-ONLY/'+week+'/'+amount).then(src=>{if(active)setUrl(src)}).catch(()=>{});
+    QRCode.toDataURL(STAGE?'Boni '+week+' ₹'+amount:'BONI-DEMO-ONLY/'+week+'/'+amount).then(src=>{if(active)setUrl(src)}).catch(()=>{});
     return ()=>{active=false};
   },[amount,week]);
-  return done?<p>{display(PERSONAL[lang].paid,lang)}</p>:<div>
-    {url && <img width={128} height={128} src={url} alt={b.fee}/>}
-    <button type="button" className="pill" onClick={()=>{setDone(true);replay(PERSONAL[lang].paid)}}>{display(o.demo,lang)} · {display(o.pay,lang)} {money(amount)}</button>
+  // The stage build words it as a plain request to pay; the live app says plainly that this is a sample and takes nothing.
+  const after=STAGE?o.thanks:PERSONAL[lang].paid;
+  return done?<p>{display(after,lang)}</p>:<div>
+    {url && <img width={128} height={128} src={url} alt={STAGE?b.weekly:b.fee}/>}
+    <button type="button" className="pill" onClick={()=>{setDone(true);replay(after)}}>{STAGE?display(o.payNow,lang):display(o.demo,lang)+', '+display(o.pay,lang)} {money(amount)}</button>
   </div>;
 }

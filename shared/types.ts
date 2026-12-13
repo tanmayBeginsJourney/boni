@@ -13,6 +13,8 @@ export type Profile = {
   schedule?: 'deadline' | 'slot';
   repeat?: boolean;
   started?: string;
+  /** Weekday the weekly bill goes out, 0 = Sunday (the default). The week is the seven days ending that day. */
+  billDay?: number;
   assistant?: string;
   voice?: 'female' | 'male';
   tone?: 'respectful' | 'casual';
@@ -198,6 +200,7 @@ export type TurnEvent =
   | { type: 'doing'; tool: ToolName }
   | { type: 'card'; card: Card; tool: ToolName } // UI label for what was done: strings `did.<tool>`
   | { type: 'say'; text: string }
+  | { type: 'memo'; text: string } // never shown: what was held back for her answer, sent back as context next turn
   | { type: 'chips'; chips: Chip[] }
   | { type: 'state'; state: State; wrote: boolean }
   | { type: 'error'; code: 'model' | 'bad_request' };

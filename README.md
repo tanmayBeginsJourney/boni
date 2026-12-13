@@ -94,6 +94,23 @@ npm install
 npm run dev        # web on http://localhost:5173, API on 8080
 ```
 
+### Stage build
+
+For presenting on one machine:
+
+```
+npm run stage      # builds the web app in stage mode, then serves it and the API on http://localhost:8080
+```
+
+`npm run stage` builds into `web/dist-stage` (with Vite `--mode stage`), so the normal build in `web/dist` is not touched, and starts `server/index.ts --stage` on port 8080. Keys in `.env` are read as usual. In the stage build:
+
+- The first open loads Rita's parlour, in Hindi. After that, the chosen shop stays open across reloads.
+- Three shops sit beside the phone frame: Rita Beauty Parlour, Rekha Tailors and Sunita Achaar, with the open one marked. A click works at any moment: a turn in progress is stopped, a pending readback dropped and the voice cut, then that shop opens fresh with a new chat, and the hello and the day's nudges are read aloud when the speaker is on. On narrow or touch screens, where no frame is drawn, the list is hidden.
+- The same list is in Settings under **दुकान बदलें** (Switch shop). Long-press the assistant's name in the header to go straight there.
+- The sample-mode labels are hidden: the "demo" tag on the weekly fee, the no-key note and the leave-sample row.
+
+To start over from the parlour, clear the site's storage for localhost:8080 in the browser. Without the stage flag, the live app works as before, and the same shop list opens each shop as a sample that is not saved.
+
 ## Try this
 
 Open the panel (top right), go to settings, load Sunita's shop, then say or type:

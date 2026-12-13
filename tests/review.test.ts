@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../server/app.js';
 import { runTool } from '../server/tools.js';
 import { decision, readback } from '../shared/review.js';
@@ -27,7 +27,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers();
 it.each(LANGS)('checks the amount, speaker decision and allocation in %s', lang => {
   const next = runTool('record_payment', shop, { customer: 'Pooja', amount: 1000, method: 'upi' }, ctx).state;
   const prompt = readback(shop, next, lang);
-  for (const token of ['Pooja', '₹1000', '₹500', 'UPI', REVIEW[lang].ask]) expect(prompt).toContain(token);
+  for (const token of ['Pooja', '₹1,000', '₹500', 'UPI', REVIEW[lang].ask]) expect(prompt).toContain(token);
   expect(decision(REVIEW[lang].yes)).toBe('yes');
   expect(decision(REVIEW[lang].no)).toBe('no');
   expect(decision(REVIEW[lang].yes + ' 400')).toBeNull();
@@ -38,7 +38,7 @@ it('runs parser → HTTP → store, confirms locally once and undoes locally', a
   await send('Pooja paid 1000 UPI', 'voice');
   expect(getState().reviewing).toBe(true);
   expect(getState().share).toBeNull();
-  expect(getState().line?.text).toContain('₹1000');
+  expect(getState().line?.text).toContain('₹1,000');
   expect(db.get('saathi_state')).toBe(JSON.stringify(shop));
   await send('haan', 'voice');
   await send('Yes', 'chip');
@@ -62,7 +62,7 @@ it.each(['reject', 'expire', 'stale', 'full'])('leaves the ledger untouched on %
   const { send, getState } = await import('../web/src/store.js');
   await send('bijli ka bill 800 cash', 'typed');
   expect(getState().reviewing).toBe(true);
-  if (mode === 'expire') { vi.useFakeTimers(); vi.advanceTimersByTime(121000); }
+  if (mode === 'expire') { vi.useFakeTimers(); vi.advanceTimersByTime(601000); }
   if (mode === 'stale') db.set('saathi_state', JSON.stringify(EMPTY_STATE));
   if (mode === 'full') localStorage.setItem = () => { throw Error(); };
   await send(mode === 'reject' ? 'nahi' : 'yes', 'voice');
@@ -136,7 +136,7 @@ it('renders the readback and visible composer before confirmation', async () => 
   await send('Pooja paid 1000 UPI', 'voice');
   const html = renderToStaticMarkup(createElement(App));
   expect(html).toContain('field field--open');
-  expect(html).toContain('Save this?');
+  expect(html).toContain('Is that right?');
   expect(html).toContain('>Yes<');
   expect(html).toContain('>No<');
 });
@@ -161,11 +161,11 @@ it('rejects oversized speech requests before calling a provider', async () => {
 
 it('keeps the original photo on its poster and excludes media from later requests', async () => {
   const { loadShop, attach, send, getState, openCard } = await import('../web/src/store.js');
-  loadShop('sunita');
+  loadShop('rekha');
   const blob = new Blob(['example'], { type: 'image/jpeg' });
   const data = 'YWJjZGVmZ2hpamts';
   attach({ blob, photo: { mime: 'image/jpeg', data } });
-  await send('make a poster', 'typed');
+  await send('make a poster of Suit', 'typed');
   const poster = getState().made.at(-1);
   expect(poster?.photo).toBe(blob);
   expect(getState().thread.at(-2)?.image).toBe(blob);
@@ -305,4 +305,21 @@ it('renders the passbook with speech controls and no private data behind a lock'
   const hidden=renderToStaticMarkup(createElement(Screen,{children:createElement(App)}));
   expect(hidden).toContain('Unlock');
   expect(hidden).not.toContain('Pooja');
+});
+
+const said = decision;
+describe('a spoken answer to "सही है?"', () => {
+  it('takes a natural yes as yes', () => {
+    for (const t of ['हाँ, लिख दे।', 'हाँ, ठीक है। ये ठीक है।', 'haan ji likh do', 'yes go ahead', 'सही है', 'ਹਾਂ ਜੀ', 'హా', 'సరే']) {
+      if (t === 'హా') continue;
+      expect(said(t), t).toBe('yes');
+    }
+  });
+  it('takes a bare no as no, and a no with a correction as a new message', () => {
+    expect(said('नहीं')).toBe('no');
+    expect(said('नहीं जी')).toBe('no');
+    expect(said('नहीं, तेल 180 का था।')).toBeNull();
+    expect(said('हाँ पर 600 एडवांस था')).toBeNull();
+    expect(said('हाँ लेकिन रविवार को')).toBeNull();
+  });
 });

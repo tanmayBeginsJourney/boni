@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { State } from '../shared/types.js';
 import { EMPTY_STATE } from '../shared/types.js';
-import { seedShop } from '../shared/seed.js';
+import { pickleBook, seedShop } from '../shared/seed.js';
+import { notices, weekly } from '../shared/business.js';
 import { balanceOf, catalogCard, customersCard, insights, ledgerCard, monthTotals, todayCard } from '../shared/select.js';
 
 const TODAY = '2026-11-30'; // a Monday
 
 describe('select on the seed', () => {
-  const s = seedShop('sunita', TODAY);
+  const s = pickleBook(TODAY);
 
   it('totals the month and what is pending', () => {
     expect(monthTotals(s, TODAY)).toEqual({ in: 320, out: 1200, pending: 400 });
@@ -30,15 +31,44 @@ describe('select on the seed', () => {
     expect(catalogCard(s).items).toHaveLength(1);
   });
   it('keeps the batch cost inside the month on the 1st and 2nd', () => {
-    const early = seedShop('sunita', '2026-12-02');
+    const early = pickleBook('2026-12-02');
     expect(monthTotals(early, '2026-12-02').out).toBe(1200);
   });
-  it('seeds the service shop with a Friday appointment', () => {
+  it('seeds the parlour with timed services, paid history before this month and last week\'s unpaid bridal makeup', () => {
     const r = seedShop('rita', TODAY);
     expect(r.profile?.kind).toBe('service');
-    expect(r.items.map((i) => i.price)).toEqual([30, 30, 300, 2000]);
-    expect(r.orders[0]).toMatchObject({ customer: 'कविता', due: '2026-12-04', time: '14:00', total: 300, paid: 0 });
+    expect(r.items.map((i) => i.price)).toEqual([40, 30, 300, 2000]);
+    expect(r.items.map((i) => i.sheet?.hours)).toEqual([undefined, undefined, 1, 4]);
+    expect(r.orders.at(-1)).toMatchObject({ customer: 'कविता जी', due: '2026-11-23', total: 2000, paid: 0, status: 'delivered' });
+    expect(r.orders.filter((o) => balanceOf(o) > 0)).toHaveLength(1);
+    expect(r.ledger.every((e) => e.date < '2026-11-01')).toBe(true);
+    expect(r.ledger.reduce((n, e) => n + e.amount, 0)).toBe(r.orders.reduce((n, o) => n + o.paid, 0));
     expect(insights(r, TODAY)).toEqual([]);
+    expect(JSON.stringify(r)).not.toMatch(/पूजा|नेहा|मीना/);
+  });
+  it('seeds the tailor with a suit due in two days and a blouse due today', () => {
+    const t = seedShop('rekha', TODAY);
+    expect(t.orders.filter((o) => o.status === 'open').map((o) => [o.customer, o.due])).toEqual([['शर्मा जी', '2026-12-02'], ['गुप्ता जी', TODAY]]);
+    expect(t.orders.filter((o) => balanceOf(o) > 0).map((o) => balanceOf(o))).toEqual([500, 200]);
+    expect(t.customers?.find((c) => c.name === 'शर्मा जी')?.fields).toHaveLength(7);
+    expect(JSON.stringify(t)).not.toMatch(/मीना/);
+    const nudges = notices(t, TODAY, '09:00', 'hi').map((n) => n.text);
+    expect(nudges).toContain('शर्मा जी का सूट 2 दिन में देना है। ₹500 लेने बाकी');
+    expect(nudges).toContain('गुप्ता जी का ब्लाउज़ आज देना है। ₹200 लेने बाकी');
+  });
+  it('seeds the achaar shop with this week\'s paid jobs, the six days before her billing day', () => {
+    const sunday = '2026-12-13';
+    const s = seedShop('sunita', sunday);
+    expect(s.items).toEqual([]);
+    expect(s.profile?.upi).toBeTruthy();
+    expect(s.orders).toHaveLength(13);
+    expect(s.orders.every((o) => o.status === 'delivered' && o.paid === o.total && o.created! >= '2026-12-07' && o.created! < sunday)).toBe(true);
+    expect(s.profile?.billDay).toBe(0);
+    expect(s.ledger.reduce((n, e) => n + e.amount, 0)).toBe(s.orders.reduce((n, o) => n + o.total, 0));
+    expect(weekly(s, sunday).jobs).toBe(13);
+    const monday = seedShop('sunita', TODAY); // a Monday: her week is still the six days before
+    expect(weekly(monday, TODAY).jobs).toBe(13);
+    expect(monday.profile?.billDay).toBe(1);
   });
   it('groups customers by name, trimmed and case-insensitive, and ignores cancelled orders', () => {
     const st: State = {

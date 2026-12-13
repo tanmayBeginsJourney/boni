@@ -104,3 +104,26 @@ it('discards an ungrounded claim of a completed write',async()=>{
   expect(result.say).not.toContain('recorded');
   expect(result.guardReplaced).toBe(true);
 });
+
+it('asks for a fresh picture each time: the same item twice sends two different prompts', async () => {
+  vi.stubEnv('OPENROUTER_API_KEY', 'test');
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ choices: [
+    { message: { images: [{ image_url: { url: 'data:image/png;base64,YWFh' } }] } },
+  ] }));
+  vi.stubGlobal('fetch', fetch);
+  await posterImage({ item: 'aam ka achar' });
+  await posterImage({ item: 'aam ka achar' });
+  const text = (i: number) => JSON.parse(String(fetch.mock.calls[i][1].body)).messages[0].content[0].text;
+  expect(text(0)).toContain('aam ka achar');
+  expect(text(0)).not.toBe(text(1));
+});
+
+it('logs a failed image call clearly and returns null', async () => {
+  vi.stubEnv('OPENROUTER_API_KEY', '');
+  vi.stubEnv('GEMINI_API_KEY', 'test');
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":{"message":"quota"}}', { status: 429 })));
+  expect(await posterImage({ item: 'aam ka achar' })).toBeNull();
+  expect(error.mock.calls.flat().join(' ')).toMatch(/poster image FAILED via gemini.*429/);
+  error.mockRestore();
+});

@@ -1,3 +1,4 @@
+import { PERSONAL, fill } from '../../shared/strings.js';
 // Speech in, speech out, and which language her words are in.
 import type { Lang } from '../../shared/types.js';
 
@@ -66,7 +67,8 @@ function recognitionCtor(): (new () => Recognition) | null {
   return ((w.SpeechRecognition ?? w.webkitSpeechRecognition) as new () => Recognition) ?? null;
 }
 
-const SILENCE_MS = 2000;
+/** Quiet this long after she spoke means she is done. Shorter feels quicker; much shorter cuts her off mid-thought. */
+const SILENCE_MS = 1500;
 
 let ears = false;
 /** Told by the health check: the server can transcribe a recording. */
@@ -124,7 +126,7 @@ export function listen(
     for (let i = 0; i < e.results.length; i++) text += e.results[i][0]?.transcript ?? '';
     heard = text.trim();
     if (!cancelled) on.onText(heard);
-    // Two seconds with no new words means she is done.
+    // A short quiet with no new words means she is done.
     clearTimeout(quiet);
     if (heard) {
       quiet = window.setTimeout(() => {
@@ -329,12 +331,12 @@ function speakLocal(text: string, lang: Lang, on?: SpeakOn): boolean {
   const s = synth();
   if (!s) return false;
   const voice = voiceFor(lang);
-  if (!voice) return false;
+
   try {
     s.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.voice = voice;
-    u.lang = voice.lang;
+    if(voice)u.voice = voice;
+    u.lang = voice?.lang??BCP[lang];
     u.rate = 0.95;
     u.onstart = () => on?.onStart?.();
     u.onend = () => on?.onEnd?.();
@@ -376,11 +378,11 @@ export function unlockAudio(): void {
   try {
     const el = voiceElement();
     el.src = SILENCE;
-    el.muted = true;
+    el.muted = false;
     const p = el.play();
     void p
       ?.then(() => {
-        el.pause();
+        if(!player && el.src===SILENCE)el.pause();
         el.muted = false;
         unlocked = true;
       })
@@ -441,12 +443,20 @@ function stopPlayer(): void {
     player = null;
   }
   if (playerUrl) {
-    URL.revokeObjectURL(playerUrl);
+    if(playerUrl.startsWith('blob:'))URL.revokeObjectURL(playerUrl);
     playerUrl = null;
   }
 }
 
 const clips = new Map<string, Blob>();
+
+/** The controller's signal, aborted after `ms` too. AbortSignal.any is missing on older iPhones,
+ *  where calling it threw and every reply silently fell back to the device voice. */
+function withTimeout(ctrl: AbortController, ms: number): AbortSignal {
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  ctrl.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  return ctrl.signal;
+}
 export function clearClips() { clips.clear(); }
 
 /** Reads `text` aloud: the server's voice first, the device's voice when the server has none. */
@@ -477,12 +487,13 @@ export async function speak(text: string, lang: Lang, on?: SpeakOn, voice?: 'mal
   asking = ctrl;
   const key = JSON.stringify([lang, text, voice]);
   let blob = original ?? clips.get(key);
-  if (!blob) try {
+  const bundled=!original && voice!=='male' && (lang==='hi'||lang==='en') && text===fill(PERSONAL[lang].intro,{name:PERSONAL[lang].female});
+  if (!blob&&!bundled) try {
     const res = await fetch('/api/speak', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, lang, voice }),
-      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
+      signal: withTimeout(ctrl, 15000),
     });
     if (res.status === 200 && (res.headers.get('content-type') ?? '').startsWith('audio/')) blob = await res.blob();
   } catch {
@@ -490,30 +501,36 @@ export async function speak(text: string, lang: Lang, on?: SpeakOn, voice?: 'mal
   }
   if (mine !== ticket) return; // she spoke or typed while the voice was loading
   asking = null;
-  if (blob && blob.size > 0) {
-    if (!original && blob.size <= 1_500_000) {
+  if (bundled || (blob && blob.size > 0)) {
+    if (blob && !original && blob.size <= 1_500_000) {
       clips.set(key, blob);
       if (clips.size > 12) clips.delete(clips.keys().next().value!);
     }
+    let failed=false;
+    const fallback=()=>{
+      if(mine!==ticket||failed)return;
+      failed=true;
+      stopPlayer();
+      if(!speakLocal(text,lang,on))on?.onEnd?.();
+    };
     try {
-      playerUrl = URL.createObjectURL(blob);
+      playerUrl = bundled ? '/audio/hello-'+lang+'.mp3' : URL.createObjectURL(blob!);
       const audio = voiceElement();
       audio.muted = false;
       audio.src = playerUrl;
       player = audio;
       const done = () => {
-        if (player !== audio) return;
+        if (mine!==ticket || player !== audio) return;
         stopPlayer();
         on?.onEnd?.();
       };
       audio.onended = done;
-      audio.onerror = done;
+      audio.onerror = fallback;
       await audio.play();
       if (player === audio) on?.onStart?.();
       return;
     } catch {
-      // Chrome refuses to play before she has tapped or pressed a key. Stay silent; the next reply will play.
-      if (mine === ticket) { stopPlayer(); on?.onEnd?.(); }
+      fallback();
       return;
     }
   }

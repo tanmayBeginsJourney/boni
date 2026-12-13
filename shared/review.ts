@@ -1,11 +1,28 @@
 import { formatDay, formatTime } from './dates.js';
-import { PERSONAL, BUSINESS, fill, methodLabel, REVIEW, STRINGS } from './strings.js';
+import { PERSONAL, BUSINESS, READBACK, SAY, SPOKEN, fill, methodLabel, money, REVIEW, STRINGS } from './strings.js';
+import { listOf, profileSentence } from './lines.js';
 import type { Lang, State } from './types.js';
 
+// Spoken confirmations are rarely one word: "हाँ, लिख दे", "हाँ ठीक है, ये ठीक है", "yes go ahead". A reply that
+// starts as a yes (or is a plain agreement) and carries no number and no change is a yes. A bare no is a no;
+// a no with a correction in it ("नहीं, तेल 180 का था") is neither, and goes to the assistant as a new message.
+const YES_WORDS = /^(?:हाँ|हां|हा|हाँजी|जी|जी हाँ|जी हां|हाँ जी|हां जी|ठीक|सही|बिल्कुल|बिलकुल|ओके|अच्छा|चलो|लिख|सेव|कर दो|हो|होय|બરાબર|હા|ਹਾਂ|ਜੀ|ਠੀਕ|ਸਹੀ|ஆம்|ஆமா|சரி|అవును|సరే|haan|han|haa|ha|ji|haanji|theek|thik|sahi|bilkul|ok|okay|yes|yeah|yep|yup|sure|right|correct|done|go ahead|save|likh|kar do|perfect)(?=$|[\s,.!।?])/iu;
+const AGREE = /(?:ठीक है|सही है|लिख दो|लिख दे|लिख लो|लिख लीजिए|सेव कर|कर दो|कर दीजिए|that'?s right|looks good|all good|save it|go ahead|theek hai|sahi hai|likh do|likh de|kar do)/iu;
+const NO_WORDS = /^(?:नहीं|नही|ना|मत|रहने दो|गलत|ग़लत|रद्द|નહીં|ના|ਨਹੀਂ|ਨਾ|இல்லை|వద్దు|కాదు|no|nope|nah|nahi|nahin|nai|cancel|galat|wrong|mat|rehne do|don'?t)(?=$|[\s,.!।?])/iu;
+const CHANGE = /\d|नहीं|नही|मत|गलत|ग़लत|बदल|लेकिन|मगर|पर\s|बल्कि|सिर्फ|\bnot?\b|\bnahi|\bbut\b|\bchange|instead|galat|badal|lekin/iu;
+
 export function decision(text: string) {
-  const word = text.trim().toLowerCase().replace(/[.!।,]+$/u, '').trim();
-  if (Object.values(REVIEW).some(r => r.yes === word) || /^(yes|haan|han|haan ji|हाँ जी|हां|जी हाँ|जी हां|save it)$/.test(word)) return 'yes';
-  if (Object.values(REVIEW).some(r => r.no === word) || /^(no|nahin|nahi|cancel|galat|गलत|ग़लत|नही|undo)$/.test(word)) return 'no';
+  const said = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const word = said.replace(/[.!।,?]+$/u, '').trim();
+  if (Object.values(REVIEW).some(r => r.yes.toLowerCase() === word)) return 'yes';
+  if (Object.values(REVIEW).some(r => r.no.toLowerCase() === word)) return 'no';
+  const words = word.split(/[\s,]+/).filter(Boolean);
+  if (words.length <= 10 && !CHANGE.test(word) && (YES_WORDS.test(word) || AGREE.test(word))) return 'yes';
+  if (words.length <= 4 && NO_WORDS.test(word) && !/\d/.test(word)) {
+    // "नहीं" alone, or with only filler after it ("नहीं जी", "no thanks"), cancels.
+    const rest = word.replace(NO_WORDS, '').replace(/[\s,.!।?]+/g, ' ').trim();
+    if (!rest || /^(?:जी|ji|thanks|thank you|रहने दो|अभी नहीं|abhi nahi|please)$/iu.test(rest)) return 'no';
+  }
   return null;
 }
 
@@ -17,11 +34,13 @@ function canonical(value: unknown): string {
 export function readback(before: State, after: State, lang: Lang): string {
   const s = STRINGS[lang], r = REVIEW[lang];
   const rows: string[] = [];
-  const b = BUSINESS[lang];
+  const b = BUSINESS[lang], say = READBACK[lang], sp = SPOKEN[lang], stop = SAY[lang].stop.trim();
+  const indian = (n: number) => money(n).replace(/^₹/, '');
+  const told = new Set<string>(); // ledger entries already said inside another sentence
   for (const plan of after.plans ?? []) {
     if (canonical(plan) === canonical(before.plans?.find(p => p.id === plan.id))) continue;
     const days = plan.days.map(d => new Intl.DateTimeFormat(lang, { weekday:'short',timeZone:'UTC' }).format(new Date(Date.UTC(2026,0,4+d))));
-    rows.push([plan.customer, plan.item, b.repeat + ' ₹' + plan.fee, formatDay(plan.start,lang), days.join(' '), plan.time,
+    rows.push([fill(say.plan, { who: plan.customer, item: plan.item, fee: '₹' + plan.fee, day: formatDay(plan.start,lang) }), days.join(' '), plan.time,
       plan.time && fill(s.hours,{n:plan.hours ?? 1}), ...plan.pauses.map(p => b.pause+' '+p.from+' '+b.until+' '+p.until), plan.end && s.status.cancelled+' '+plan.end].filter(Boolean).join(', '));
   }
   for (const f of after.festivals ?? []) if (!before.festivals?.some(x => x.name===f.name && x.day===f.day))
@@ -30,11 +49,13 @@ export function readback(before: State, after: State, lang: Lang): string {
     const old = before.customers?.find(row => row.name === c.name);
     if (canonical(c) === canonical(old)) continue;
     const fields = c.fields.filter(f => !old?.fields.some(o => o.label === f.label && o.value === f.value));
-    rows.push([c.name, ...fields.map(f => f.label + ' ' + f.value)].join(', '));
+    rows.push(fields.length ? fill(say.customer, { who: c.name, fields: fields.map(f => f.label + ' ' + f.value).join(', ') }) : c.name);
   }
   const p = after.profile;
   if (p && canonical(before.profile) !== canonical(p)) {
-    rows.push([p.name, p.work, p.town, p.upi, p.assistant, p.schedule && b[p.schedule], p.repeat && b.repeat, p.voice && PERSONAL[lang][p.voice], p.tone && PERSONAL[lang][p.tone], p.hourlyRate && fill(s.perHour, { amt: '₹' + p.hourlyRate })].filter(Boolean).join(', '));
+    rows.push([profileSentence(p, lang), p.upi && 'UPI ' + p.upi + stop, p.schedule && say[p.schedule], p.repeat && say.repeat,
+      p.voice && !p.assistant && fill(say.voice, { name: PERSONAL[lang][p.voice] }), p.tone && say[p.tone],
+      p.hourlyRate && fill(say.rate, { amt: '₹' + p.hourlyRate })].filter(Boolean).join(' '));
   }
   const items = new Map(before.items.map(i => [i.id, i]));
   for (const item of after.items) {
@@ -45,34 +66,73 @@ export function readback(before: State, after: State, lang: Lang): string {
     if (sheet && canonical(old?.sheet) !== canonical(sheet)) {
       for (const l of sheet.lines) {
         const was=old?.sheet?.lines.find(o=>o.label===l.label)?.amount;
-        if (was && (l.amount>=10*was || l.amount*10<=was)) rows.push(b.priceCheck+' · '+l.label+' ₹'+was+' → ₹'+l.amount);
+        if (was && (l.amount>=10*was || l.amount*10<=was)) rows.push(b.priceCheck+stop+' '+l.label+' ₹'+was+' → ₹'+l.amount);
       }
-      rows.push(sheet.lines.map(l => l.label + ' ₹' + l.amount).join(', '), sheet.units + ' ' + item.unit);
+      // What she said, read back in a sentence; the price it gives is told after she says it is right.
+      rows.push(fill(sp.batch, { units: sheet.units, unit: item.unit, item: item.name }) + (sheet.hours ? ', ' + fill(s.hours, { n: sheet.hours }) : '') + stop
+        + ' ' + fill(sp.costs, { lines: listOf(sheet.lines.map(l => l.label + ' ' + money(l.amount)), lang) }));
+      for (const e of after.ledger) if (e.kind === 'out' && e.id.startsWith('out:' + item.id + ':')) told.add(e.id);
+      continue;
     }
     if (old?.price && (item.price >= old.price*10 || item.price*10 <= old.price)) rows.push(b.priceCheck);
-    rows.push([item.name, item.unitCost != null && fill(s.costPer, { unit: item.unit || s.piece }) + ' ₹' + item.unitCost,
-      old && old.price !== item.price && '₹' + old.price + ' →', s.price + ' ₹' + item.price].filter(Boolean).join(' '));
+    rows.push(old && old.price !== item.price
+      ? fill(sp.price, { item: item.name, old: indian(old.price), new: indian(item.price) })
+      : fill(sp.priceNew, { item: item.name, new: indian(item.price) }));
   }
   for (const i of items.values()) rows.push(r.remove + ' ' + i.name + ' ₹' + i.price);
   const orders = new Map(before.orders.map(o => [o.id, o]));
+  const entries = new Map(before.ledger.map(e => [e.id, e]));
+  const retained = new Set(after.ledger.map(e => e.id));
+  const fresh = after.ledger.filter(e => canonical(entries.get(e.id)) !== canonical(e));
+  const when = (o: State['orders'][number]) => o.time
+    ? fill(sp.at, { day: formatDay(o.due, lang), time: spokenTime(o.time, lang) })
+    : fill(sp.by, { day: formatDay(o.due, lang) });
   for (const o of after.orders) {
     const old = orders.get(o.id);
     if (canonical(old) === canonical(o)) continue;
-    rows.push([o.customer, o.qty + ' × ' + o.item, formatDay(o.due, lang), o.time && formatTime(o.time, lang),
-      o.hours && fill(s.hours, { n: o.hours }), o.note, o.status !== 'open' && s.status[o.status],
-      r.total + ' ₹' + o.total, (old ? s.received : s.advance) + ' ₹' + o.paid,
+    const left = Math.max(0, o.total - o.paid);
+    const plain = o.status === 'open' && !o.estimate && !o.ready && !o.fulfilled && !o.advanceKept && !o.refundDue && !o.note;
+    if (!old && plain) {
+      // A new job: who, what and when, then the money in one sentence. Its advance is not read twice.
+      const unit = after.items.find(i => i.name === o.item)?.unit;
+      const what = o.qty > 1 ? [o.qty, unit, o.item].filter(Boolean).join(' ') : o.item;
+      const sums = o.paid === 0 ? sp.nothing : left === 0 ? sp.full : sp.sums;
+      rows.push(fill(sp.job, { when: when(o), who: o.customer, item: what }) + ' ' + fill(sums, { total: indian(o.total), paid: indian(o.paid), left: indian(left) }));
+      for (const e of fresh) if (e.orderId === o.id && e.kind === 'in') told.add(e.id);
+      continue;
+    }
+    const paidNow = fresh.filter(e => e.orderId === o.id && e.kind === 'in' && !entries.has(e.id));
+    if (old && paidNow.length && plain === (old.status === 'open' && !old.estimate && !old.ready && !old.fulfilled && !old.advanceKept && !old.refundDue && !old.note)
+      && old.total === o.total && old.due === o.due && old.status === o.status) {
+      // Money in against a job she already had: each part with how it came, the sum, and where that leaves her.
+      const sum = paidNow.reduce((n, e) => n + e.amount, 0);
+      const parts = listOf(paidNow.map(e => [money(e.amount), methodLabel(e.method, lang)].filter(Boolean).join(' ')), lang);
+      rows.push((paidNow.length > 1 ? fill(sp.pay, { parts, sum: indian(sum) }) : fill(sp.got, { parts })) + ' ' + (left ? fill(sp.due, { who: o.customer, left: indian(left) }) : fill(sp.clear, { who: o.customer })));
+      for (const e of paidNow) told.add(e.id);
+      continue;
+    }
+    const head = fill(say.order, { who: o.customer, qty: o.qty, item: o.item, day: formatDay(o.due, lang) });
+    const extra = [o.time && formatTime(o.time, lang), o.hours && fill(s.hours, { n: o.hours }), o.note, o.status !== 'open' && s.status[o.status],
       o.estimate && b.estimate, o.ready && b.ready, o.fulfilled && b.progress+' '+o.fulfilled,
-      o.advanceKept && b.kept, o.refundDue && b.refund+' ₹'+o.refundDue,
-      !o.estimate && o.status !== 'cancelled' && s.balance + ' ₹' + Math.max(0,o.total - o.paid)].filter(Boolean).join(', '));
+      o.advanceKept && b.kept, o.refundDue && b.refund+' ₹'+o.refundDue].filter(Boolean).join(', ');
+    const sums = [r.total + ' ₹' + o.total, (old ? s.received : s.advance) + ' ₹' + o.paid,
+      !o.estimate && o.status !== 'cancelled' && (left ? fill(SAY[lang].left, { amt: '₹' + left }) : s.paidUp)].filter(Boolean).join(', ');
+    rows.push(head + (extra ? ', ' + extra : '') + stop + ' ' + sums);
   }
-  const entries = new Map(before.ledger.map(e => [e.id, e]));
-  const retained = new Set(after.ledger.map(e => e.id));
   for (const e of before.ledger) {
     if (!retained.has(e.id)) rows.push([r.remove, e.note, '₹' + e.amount].join(' '));
   }
-  for (const e of after.ledger) {
+  for (const e of fresh) {
+    if (told.has(e.id)) continue;
     const old = entries.get(e.id);
-    if (canonical(old) !== canonical(e)) rows.push([e.note, old ? '₹' + old.amount + ' →' : '', methodLabel(e.method, lang), e.kind === 'in' ? s.cameIn : s.spent, '₹' + e.amount].join(' '));
+    rows.push([e.note, old ? '₹' + old.amount + ' →' : '', methodLabel(e.method, lang), e.kind === 'in' ? s.cameIn : s.spent, '₹' + e.amount].join(' '));
   }
-  return rows.length ? rows.join('.\n') + '.\n' + (p?.tone==='casual' ? PERSONAL[lang].check+' · '+r.ask : r.ask) : '';
+  const close = (row: string) => /[.।?!]$/u.test(row.trim()) ? row.trim() : row.trim() + stop;
+  return rows.length ? rows.map(close).join('\n') + '\n' + (p?.tone==='casual' ? PERSONAL[lang].check + stop + ' ' + r.ask : r.ask) : '';
+}
+
+/** "शाम 5 बजे" rather than "शाम 5:00" when it is on the hour, in Hindi; the usual clock otherwise. */
+function spokenTime(time: string, lang: Lang): string {
+  const t = formatTime(time, lang);
+  return lang === 'hi' && time.endsWith(':00') ? t.replace(/(\d{1,2}):00/, '$1 बजे') : t;
 }

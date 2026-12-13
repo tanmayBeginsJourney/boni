@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../server/app.js';
 import { parseSpeakRequest, speakable } from '../server/speak.js';
-import { seedShop } from '../shared/seed.js';
+import { SHOPS, pickleBook, seedShop } from '../shared/seed.js';
 import { allLines, indianNumber, line } from '../shared/lines.js';
 import { LANGS, type Lang, type TurnRequest } from '../shared/types.js';
 import { brainTurn } from '../server/brain.js';
@@ -96,7 +96,7 @@ describe('POST /api/speak', () => {
 
 describe('a photo with her words, and the poster photo route', () => {
   const TODAY = '2026-11-30';
-  const body = { text: 'इसका पोस्टर बनाओ', via: 'voice', history: [], state: seedShop('sunita', TODAY), lang: 'hi', today: TODAY, now: '10:00' };
+  const body = { text: 'इसका पोस्टर बनाओ', via: 'voice', history: [], state: pickleBook(TODAY), lang: 'hi', today: TODAY, now: '10:00' };
   it('rejects malformed photos so the turn cannot act on missing evidence', () => {
     expect(parseTurnRequest({ ...body, photo: { mime: 'image/jpeg', data: 'A'.repeat(64) } })?.photo).toEqual({ mime: 'image/jpeg', data: 'A'.repeat(64) });
     expect(parseTurnRequest({ ...body, photo: { mime: 'image/gif', data: 'A'.repeat(64) } })).toBeNull();
@@ -130,26 +130,31 @@ describe('the demo shop in every language', () => {
   const SCRIPT: Record<Lang, RegExp> = { hi: /[ऀ-ॿ]/, mr: /[ऀ-ॿ]/, en: /[a-z]/i, gu: /[઀-૿]/, pa: /[਀-੿]/, ta: /[஀-௿]/, te: /[ఀ-౿]/ };
   const INDIC = /[ऀ-ॿ઀-૿਀-੿஀-௿ఀ-౿]/;
   it('keeps Hindi as the default', () => {
-    expect(seedShop('sunita', TODAY)).toEqual(seedShop('sunita', TODAY, 'hi'));
-    expect(seedShop('sunita', TODAY).profile?.name).toBe('सुनीता');
+    expect(pickleBook(TODAY)).toEqual(pickleBook(TODAY, 'hi'));
+    expect(pickleBook(TODAY).profile?.name).toBe('सुनीता');
   });
   it('gives the English shop English names, with nothing left in another script', () => {
-    const s = seedShop('sunita', TODAY, 'en');
+    const s = pickleBook(TODAY, 'en');
     expect(s.profile).toMatchObject({ name: 'Sunita', town: 'Karnal', work: 'Mango pickle' });
     expect(s.items[0]).toMatchObject({ name: 'Mango pickle', unit: 'jar' });
     expect(s.orders.map((o) => o.customer)).toEqual(['Meena', 'Gupta ji', 'Verma ji']);
     const r = seedShop('rita', TODAY, 'en');
     expect(r.items.map((i) => i.name)).toEqual(['Threading', 'Eyebrows', 'Facial', 'Bridal mehndi']);
-    expect(r.orders[0].customer).toBe('Kavita');
-    expect(JSON.stringify([s, r])).not.toMatch(INDIC);
+    expect(r.orders.at(-1)?.customer).toBe('Kavita ji');
+    const t = seedShop('rekha', TODAY, 'en');
+    expect(t.orders.filter((o) => o.status === 'open').map((o) => o.customer)).toEqual(['Sharma ji', 'Gupta ji']);
+    const a = seedShop('sunita', '2026-12-13', 'en');
+    expect(a.orders[0].item).toBe('Mango pickle');
+    expect(JSON.stringify([s, r, t, a])).not.toMatch(INDIC);
   });
   it('uses the script of each language and the same amounts', () => {
     const keep = /^\d{4}-\d{2}-\d{2}$|^\d{2}:\d{2}$|^(open|in|out|goods|service)$|@upi$/;
     const shape = (x: unknown) => JSON.stringify(x, (_k, v) => (typeof v === 'string' && !keep.test(v) ? '' : v));
-    for (const which of ['sunita', 'rita'] as const) {
-      const base = seedShop(which, TODAY);
+    const day = '2026-12-13'; // a Sunday, so the achaar shop has the week's jobs
+    for (const which of SHOPS) {
+      const base = seedShop(which, day);
       for (const lang of LANGS) {
-        const s = seedShop(which, TODAY, lang);
+        const s = seedShop(which, day, lang);
         expect(shape(s), `${which} ${lang}`).toBe(shape(base));
         for (const text of [s.profile!.name, s.profile!.town, s.profile!.work, ...s.items.map((i) => i.name), ...s.orders.map((o) => o.customer)]) {
           expect(text, `${which} ${lang}`).toMatch(SCRIPT[lang]);
@@ -188,7 +193,7 @@ describe('fallback lines', () => {
 describe('the rule parser, spoken to kindly', () => {
   const TODAY = '2026-11-30';
   const turn = (text: string, lang: Lang = 'hi', history: TurnRequest['history'] = []) =>
-    brainTurn({ text, via: 'voice', history, state: seedShop('sunita', TODAY, lang), lang, today: TODAY, now: '10:00' }, () => {});
+    brainTurn({ text, via: 'voice', history, state: pickleBook(TODAY, lang), lang, today: TODAY, now: '10:00' }, () => {});
   it('answers small talk instead of saying it did not understand', () => {
     expect(allLines('hello')).toContain(turn('नमस्ते').say);
     expect(allLines('thanks')).toContain(turn('धन्यवाद').say);

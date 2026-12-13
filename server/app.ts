@@ -120,10 +120,13 @@ app.post('/api/poster-image', async (c) => {
   try {
     const req: PosterImageRequest = parsed.data;
     const image = await posterImage(req);
-    return image ? c.json({ mime: image.mime, data: image.data }, 200, { 'Cache-Control': 'no-store' }) : none();
+    // A key is set but the model failed: 502, so the browser does not remember "no picture" and tries again next time.
+    return image
+      ? c.json({ mime: image.mime, data: image.data }, 200, { 'Cache-Control': 'no-store' })
+      : c.json({ error: 'image_failed' }, 502, { 'Cache-Control': 'no-store' });
   } catch (e) {
-    console.error('[saathi] poster image failed');
-    return none();
+    console.error(`[saathi] poster image FAILED: ${e instanceof Error ? e.message : 'unknown error'}`);
+    return c.json({ error: 'image_failed' }, 502, { 'Cache-Control': 'no-store' });
   }
 });
 

@@ -10,7 +10,7 @@ import {todayCard,balanceOf,ledgerCard} from '../../shared/select.js';
 import { Fee } from './Fee';
 import type { Card } from '../../shared/types.js';
 import { line as fixedLine, chip } from '../../shared/lines.js';
-import { PERSONAL, BUSINESS, ACTIVITY, REVIEW, STRINGS, UI, fill } from '../../shared/strings.js';
+import { PERSONAL, BUSINESS, ACTIVITY, REVIEW, STRINGS, UI, fill, type Panel } from '../../shared/strings.js';
 import { type Ctx } from './cards';
 import { History } from './History';
 import { imageIn, shrink } from './photo';
@@ -55,6 +55,8 @@ export function App() {
   const [text, setText] = useState('');
   const [live, setLive] = useState<Live | null>(null);
   const [panel, setPanel] = useState(false);
+  const [panelStart, setPanelStart] = useState<keyof Panel>();
+  const press = useRef<{ timer: number; long: boolean }>({ timer: 0, long: false });
 
 
   const [keyboard,setKeyboard]=useState(false);
@@ -69,7 +71,7 @@ export function App() {
   const composeDraft=useRef('');
   const [via,setVia]=useState<Via>('typed');
   const latestClip=useRef<Blob|undefined>(undefined);
-  const hi=st.lang==='hi', name=assistant(profile,st.contact);
+  const hi=st.lang==='hi', name=assistant(profile,st.contact,st.lang);
   const t=(v:string)=>display(v,st.lang,name);
   const now=()=>new Date().toTimeString().slice(0,5);
   const [opened]=useState(now);
@@ -90,18 +92,18 @@ export function App() {
         const normalized=' '+t(question).toLocaleLowerCase().replace(/[^\p{L}\p{M}\d]+/gu,' ')+' ';
         const isAbout=(customer:string)=>normalized.includes(' '+t(customer).toLocaleLowerCase().trim()+' ');
         const matches=st.data.orders.filter(o=>o.status!=='cancelled'&&isAbout(o.customer)&&balanceOf(o)>0);
-        if(matches.length===1&&/baa?ki|balance|owe|due/i.test(normalized)){
+        if(matches.length===1&&/बाकी|baa?ki|balance|owe|due/i.test(normalized)){
           const order=matches[0];
           card={kind:'order',order,balance:balanceOf(order)};
-        }else if(/^(Is mahine kitna aaya|How much came in this month)\?$/i.test(question)){
+        }else if(/^(इस महीने कितना आया|Is mahine kitna aaya|How much came in this month)\?$/i.test(question)){
           card=ledgerCard(st.data,st.today);
         }
       }
       if(wrote){
-        answer=hi?'Kuch badalna ho toh chat mein boliye.':'To make changes, ask in chat.';
+        answer=hi?'कुछ बदलना हो तो चैट में बोलिए।':'To make changes, ask in chat.';
         card=undefined;
       }
-    }catch{answer=hi?'Ek baar phir poochhiye.':'Please ask again.';card=undefined}
+    }catch{answer=hi?'एक बार फिर पूछिए।':'Please ask again.';card=undefined}
     if(sequence.current!==token)return;
     setAsking(false);setResult({...base,answer,card});
     if(st.speaker&&!document.hidden)replay(answer,'query-answer');
@@ -302,7 +304,8 @@ export function App() {
 
   // ---- the history panel ----
 
-  const openPanel = () => {
+  const openPanel = (start?: keyof Panel) => {
+    setPanelStart(start);
     setFocusMode(false); quiet();
     stopCount();
     cancelListen();
@@ -437,7 +440,7 @@ export function App() {
   }, [st.busy]);
 
   useEffect(() => {
-    document.documentElement.lang = st.lang==='hi'?'hi-Latn':st.lang;
+    document.documentElement.lang = st.lang;
   }, [st.lang]);
 
   useEffect(() => {
@@ -540,30 +543,49 @@ export function App() {
   },[panel,query,mini,st.view,live?.kind,keyboard,st.pending,st.note,st.art]);
   useEffect(()=>{if(!panel&&(keyboard||fine))field.current?.focus({preventScroll:true})},[keyboard,panel,query,fine,focusMode,mini]);
   const note=st.note?t(st.note==='photoFailed'?ACTIVITY[st.lang].vision:st.note==='posterSaved'?s.posterSaved:st.note==='nothingToSend'?u.nothingToSend:s.err[st.note]):'';
-  const welcome=hi?'Namaste, main '+name+' hoon. Apna naam, shehar aur kaam bataiye.':fill(PERSONAL[st.lang].intro,{name});
+  const welcome=fill(PERSONAL[st.lang].intro,{name});
   const intro=profile?fill(s.greeting,{name:profile.name})+' '+u.homeAsk:welcome;
   const line=t(note||st.line?.text||intro);
+  // Each time a shop is opened, the hello is read aloud and then the day's nudges, one after another.
+  const greeted=useRef(0);
+  useEffect(()=>{
+    if(!st.greet||st.greet===greeted.current)return;
+    greeted.current=st.greet;
+    // A shop opened from outside the screen leaves no call, search, panel, recording or typed text behind.
+    ++sequence.current;cancelListen();stopCount();putText('');setPanel(false);panelOpen.current=false;setQuery(false);setAsking(false);setResult(undefined);setFocusMode(false);minimize(false);setKeyboard(false);
+    if(!st.speaker||st.thread.length||st.line)return;
+    const queue=[{text:t(intro),id:'intro'},...st.notices.map(n=>({text:t(n.text),id:n.id}))];
+    const next=(i:number)=>{const q=queue[i];if(q&&!getState().busy)replay(q.text,q.id,undefined,()=>next(i+1))};
+    next(0);
+  },[st.greet]);
+  // A long press on the name opens settings, where the shop can be switched.
+  const holdName={
+    onPointerDown:()=>{clearTimeout(press.current.timer);press.current.long=false;press.current.timer=window.setTimeout(()=>{press.current.long=true;openPanel('settings')},550)},
+    onPointerUp:()=>clearTimeout(press.current.timer),
+    onPointerLeave:()=>clearTimeout(press.current.timer),
+    onContextMenu:(e:MouseEvent)=>e.preventDefault(),
+  };
 
   const showQuick=!st.busy&&!live;
-  const choices=st.reviewing&&hi?[{label:'Haan, sahi hai',say:REVIEW.hi.yes},{label:'Nahi',say:REVIEW.hi.no}]:st.chips;
+  const choices=st.reviewing&&hi?[{label:'हाँ, सही है',say:REVIEW.hi.yes},{label:'नहीं',say:REVIEW.hi.no}]:st.chips;
   const quick=(showQuick||focusMode&&st.reviewing&&!busy)&&(st.retry||choices.length>0||st.undoState||st.note==='noSpeech')&&<div className="bn-quick">
     {st.retry?<button className="bn-quick__btn" onClick={retryLast}>{t(s.err.retry)}</button>:choices.map((c,i)=><button key={i} className="bn-quick__btn" onClick={()=>sendChip(c.say??c.label)}>{t(c.label)}</button>)}
     {st.note==='noSpeech'&&misses.current>=2&&!choices.length&&(['today','new_order','who_owes'] as const).map(k=><button className="bn-quick__btn" key={k} onClick={()=>sendChip(chip(k,st.lang).label)}>{t(chip(k,st.lang).label)}</button>)}
-    {st.undoState&&!st.reviewing&&!query&&<button className="bn-quick__btn" onClick={undoLast}><Undo2 size={16}/> {hi?'Galat':t(s.undo)}</button>}
+    {st.undoState&&!st.reviewing&&!query&&<button className="bn-quick__btn" onClick={undoLast}><Undo2 size={16}/> {hi?'वापस लें':t(s.undo)}</button>}
   </div>;
-  const input=<textarea tabIndex={!keyboard&&!query&&!text?-1:0} ref={field} rows={1} className="field field--open" placeholder={query?(hi?'Kuch bhi poochho':'Ask anything'):hi?'Bolo':'Message'} value={text} aria-label={query?'Search':'Message'} onChange={onInput} onKeyDown={onFieldKey}/>;
-  const rec=<div className="bn-input bn-input--rec"><span className="bn-recdot"/><span className="bn-rectime"><Timer start={recordingStarted.current}/></span><Bars live={level} count={12}/><span className="bn-rechint">{transcribing?<Live/>:hi?'Dobara dabao, bhej do':'Tap again to send'}</span></div>;
-  if(panel)return <History st={st} ctx={ctx} onClose={closePanel} search={openSearch}/>;
+  const input=<textarea tabIndex={!keyboard&&!query&&!text?-1:0} ref={field} rows={1} className="field field--open" placeholder={query?(hi?'कुछ भी पूछिए':'Ask anything'):hi?'बोलो':'Message'} value={text} aria-label={query?(hi?'खोजें':'Search'):(hi?'संदेश':'Message')} onChange={onInput} onKeyDown={onFieldKey}/>;
+  const rec=<div className="bn-input bn-input--rec"><span className="bn-recdot"/><span className="bn-rectime"><Timer start={recordingStarted.current}/></span><Bars live={level} count={12}/><span className="bn-rechint">{transcribing?<Live/>:hi?'भेजने के लिए फिर दबाएँ':'Tap again to send'}</span></div>;
+  if(panel)return <History st={st} ctx={ctx} onClose={closePanel} search={openSearch} start={panelStart}/>;
   if(query){
-    const examples=hi?['Kal kya kaam hai?','Is mahine kitna aaya?',st.data.items[0]?t(st.data.items[0].name)+' ka rate?':'Kiska baaki hai?']:['What’s on tomorrow?','How much came in this month?','Who owes me?'];
+    const examples=hi?['कल क्या काम है?','इस महीने कितना आया?',st.data.items[0]?t(st.data.items[0].name)+' का दाम क्या है?':'किसका कितना बाकी है?']:['What’s on tomorrow?','How much came in this month?','Who owes me?'];
     return <div className="bn-root shell">
       <header className="bn-header query-head">
-        <button className="bn-iconbtn" onClick={back} aria-label="Back"><ArrowLeft/></button>
+        <button className="bn-iconbtn" onClick={back} aria-label={hi?'वापस':'Back'}><ArrowLeft/></button>
         {listening?rec:<div className="bn-input">{input}</div>}
-        <button className={'bn-mic'+(listening?' bn-mic--rec':'')} disabled={busy} aria-label="Ask" onClick={()=>text.trim()&&!listening?submit(text,'typed'):toggle()}>{text.trim()&&!listening?<Send/>:<Mic/>}</button>
+        <button className={'bn-mic'+(listening?' bn-mic--rec':'')} disabled={busy} aria-label={hi?'पूछें':'Ask'} onClick={()=>text.trim()&&!listening?submit(text,'typed'):toggle()}>{text.trim()&&!listening?<Send/>:<Mic/>}</button>
       </header>
       <div className="bn-wall query-wall"><div className="bn-thread">
-        {result&&<div className="ba-sheet"><div className="ba-cap">{hi?'Aapne poochha':'Your question'}</div>
+        {result&&<div className="ba-sheet"><div className="ba-cap">{hi?'आपने पूछा':'Your question'}</div>
           <Note strip out text={t(result.question)} time={result.time} duration={result.duration} clip={result.clip} id="query-user"/>
           <p className="bn-text">{t(result.question)}</p><div className="ba-rule"/>
           <div className="answer"><Avatar small/>{asking?<Live/>:<><strong className="bn-text">{t(result.answer)}</strong><PlayNote text={t(result.answer)} id="query-answer"/></>}</div>
@@ -576,7 +598,7 @@ export function App() {
   }
   if(focusMode&&!mini)return <div className="bn-root shell ba-call">
     <div className="bn-composer parked">{input}</div>
-    <div className="call-head"><button className="bn-iconbtn" aria-label="Chat" onClick={()=>minimize(true)}><ChevronDown/></button></div>
+    <div className="call-head"><button className="bn-iconbtn" aria-label={hi?'चैट':'Chat'} onClick={()=>minimize(true)}><ChevronDown/></button></div>
     <div className="call-title"><h1 className="ba-callname">{name}</h1><Timer start={callStart}/></div>
     <div className="call-center"><Avatar/><Bars big count={12} live={level}/>
       {busy?<Live/>:<p aria-live="polite">{t(live?.text||line)}</p>}
@@ -584,7 +606,7 @@ export function App() {
     </div>
     <div className="call-controls">
       <button aria-label={t(s.speaker)} aria-pressed={st.speaker} onClick={()=>setSpeaker(!st.speaker)}>{st.speaker?<Volume2/>:<VolumeX/>}</button>
-      <button aria-label="Mic" aria-pressed={muted} onClick={()=>{if(!muted){cancelListen();putText('')}mute(!muted)}}>{muted?<MicOff/>:<Mic/>}</button>
+      <button aria-label={hi?'माइक':'Mic'} aria-pressed={muted} onClick={()=>{if(!muted){cancelListen();putText('')}mute(!muted)}}>{muted?<MicOff/>:<Mic/>}</button>
       <button aria-label={t(b.end)} onClick={end}><PhoneOff/></button>
     </div>
   </div>;
@@ -592,16 +614,16 @@ export function App() {
   const standalone=st.view&&st.view.show!==last?.card;
   const bubble=(body:React.ReactNode,out=false)=><div className={'bn-row'+(out?' bn-row--out':'')}><div className={'bn-bubble bn-bubble--'+(out?'out':'in')}>{body}</div></div>;
   const lastDay=last?.day??st.today;
-  const day=(date:string)=><div className="bn-day"><span>{date===st.today?(hi?'Aaj':s.today):when(date,st.lang,st.today)}</span></div>;
+  const day=(date:string)=><div className="bn-day"><span>{date===st.today?(hi?'आज':s.today):when(date,st.lang,st.today)}</span></div>;
   const outgoing=(value:string,voice:boolean,id:string,time?:string,duration?:number,clip?:Blob)=>voice?<Note text={t(value)} out id={id} time={time} duration={duration} clip={clip}/>:bubble(<><p className="bn-text">{t(value)}</p><div className="bn-meta">{time}<CheckCheck className="bn-tick--read" size={16}/></div></>,true);
   return <div className="bn-root shell" onClick={onAppClick}>
     <header className="bn-header chat-header">
-      <button className="ba-who" onClick={openPanel} aria-label="Hisaab"><Avatar/><span className="bn-header__text"><span className="bn-header__name">{t(name)}</span><span className="bn-header__status">{busy?<Live/>:blocked?'offline':'online'}</span></span></button>
-      <button aria-label="Search" className="bn-iconbtn" onClick={openSearch}><Search/></button>
-      <button aria-label={hi?'Call':t(b.call)} className="bn-iconbtn" onClick={()=>{if(!focusMode){setCallStart(performance.now());misses.current=0;mute(false);setFocusMode(true)}minimize(false)}}><Phone/></button>
+      <button className="ba-who" {...holdName} onClick={()=>{if(press.current.long)press.current.long=false;else openPanel()}} aria-label={hi?'हिसाब':'Accounts'}><Avatar/><span className="bn-header__text"><span className="bn-header__name">{t(name)}</span><span className="bn-header__status">{busy?<Live/>:blocked?(hi?'ऑफ़लाइन':'offline'):(hi?'ऑनलाइन':'online')}</span></span></button>
+      <button aria-label={hi?'खोजें':'Search'} className="bn-iconbtn" onClick={openSearch}><Search/></button>
+      <button aria-label={hi?'कॉल करें':t(b.call)} className="bn-iconbtn" onClick={()=>{if(!focusMode){setCallStart(performance.now());misses.current=0;mute(false);setFocusMode(true)}minimize(false)}}><Phone/></button>
     </header>
     <div className="bn-wall chat-wall">
-      {focusMode&&<button className="ba-hint" onClick={()=>minimize(false)}><Phone size={16}/> {name} · <Timer start={callStart}/></button>}
+      {focusMode&&<button className="ba-hint" onClick={()=>minimize(false)}><Phone size={16}/> {name}, <Timer start={callStart}/></button>}
       <div className="bn-thread" role="log" aria-live="polite">
         {!st.thread.length&&day(st.today)}
         {!st.thread.length&&!st.line&&!st.busy&&<Note text={t(intro)} id="intro" time={opened}/>}
@@ -629,7 +651,7 @@ export function App() {
               const o=st.data.orders.find(o=>o.id===n.orderId);
               if(o){
                 const balance=balanceOf(o);
-                openCard({kind:'message',to:o.customer,text:n.ready?fixedLine('msg_order_ready',st.lang,{to:o.customer,me:profile?.name??'',balance})+(balance?' '+s.balance+' ₹'+balance:''):[o.customer,o.item,o.due,o.time,profile?.name].filter(Boolean).join(' · ')});
+                openCard({kind:'message',to:o.customer,text:n.ready?fixedLine('msg_order_ready',st.lang,{to:o.customer,me:profile?.name??'',balance})+(balance?' '+s.balance+' ₹'+balance:''):[o.customer,o.item,o.due,o.time,profile?.name].filter(Boolean).join(', ')});
               }else if(n.customer)sendChip(chip('reminder',st.lang,n.customer).say!);
             }}>{t(b.reminder)}</button>}
             <button className="bn-quick__btn" onClick={()=>dismissNotice(n.id)}>{t(b.later)}</button>
@@ -649,16 +671,16 @@ export function App() {
 
         <div ref={current}/>
       </div>
-      {listening&&<div className="bn-composer">{rec}<button className="bn-mic bn-mic--rec" disabled={transcribing} aria-label="Send" onClick={stopListen}><Mic/></button></div>}
+      {listening&&<div className="bn-composer">{rec}<button className="bn-mic bn-mic--rec" disabled={transcribing} aria-label={hi?'भेजें':'Send'} onClick={stopListen}><Mic/></button></div>}
       <div className={'bn-composer'+(!listening&&(keyboard||text||live?.kind==='count')?'':' parked')}>
         <div className="bn-input"><button className="bn-iconbtn" aria-label={t(s.close)} onClick={()=>{field.current?.blur();stopCount();putText('');setKeyboard(false)}}><X/></button>{input}</div>
-        <button className="bn-mic" disabled={busy||blocked} onClick={()=>{stopCount();text.trim()||st.pending?submit(text,'typed'):startListen()}} aria-label="Send">{text.trim()||st.pending?<Send/>:<Mic/>}</button>
+        <button className="bn-mic" disabled={busy||blocked} onClick={()=>{stopCount();text.trim()||st.pending?submit(text,'typed'):startListen()}} aria-label={hi?'भेजें':'Send'}>{text.trim()||st.pending?<Send/>:<Mic/>}</button>
         {live?.kind==='count'&&<span className="count" ref={bar}/>}
       </div>
       {!listening&&!keyboard&&!text&&<div className="ba-dock">
-        <button className="ba-side" aria-label="Keyboard" onClick={()=>{setKeyboard(true);field.current?.focus()}}><Keyboard/></button>
-        <button className="ba-bolo" disabled={busy||blocked} onClick={toggle}><Mic/>{hi?'Bolo':st.lang==='en'?'Speak':s.mic}</button>
-        {st.pending?<button className="ba-side" aria-label="Send" onClick={()=>submit('','typed')}><Send/></button>:<button className="ba-side" aria-label={t(s.photo)} disabled={busy} onClick={()=>picker.current?.click()}><Camera/></button>}
+        <button className="ba-side" aria-label={hi?'कीबोर्ड':'Keyboard'} onClick={()=>{setKeyboard(true);field.current?.focus()}}><Keyboard/></button>
+        <button className="ba-bolo" disabled={busy||blocked} onClick={toggle}><Mic/>{hi?'बोलो':st.lang==='en'?'Speak':s.mic}</button>
+        {st.pending?<button className="ba-side" aria-label={hi?'भेजें':'Send'} onClick={()=>submit('','typed')}><Send/></button>:<button className="ba-side" aria-label={t(s.photo)} disabled={busy} onClick={()=>picker.current?.click()}><Camera/></button>}
       </div>}
       <input hidden type="file" accept="image/*" ref={picker} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void addPhoto(f)}}/>
     </div>

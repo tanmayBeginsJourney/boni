@@ -1,12 +1,12 @@
 import {Play} from 'lucide-react';
 import {display} from './boni';
-import { PERSONAL, BUSINESS, fill } from '../../shared/strings.js';
+import { PERSONAL, PANEL, fill } from '../../shared/strings.js';
 import { setContact, replay, useStore } from './store';
 
 export function Contact() {
   const st=useStore();
-  const p=PERSONAL[st.lang==='hi'?'en':st.lang];
-  const label=st.lang==='hi'?'Assistant ka naam':BUSINESS[st.lang].assistant;
+  const p=PERSONAL[st.lang];
+  const label=PANEL[st.lang].assistantName;
   const contact=st.data.profile ?? st.contact;
   return <div className="set-row set-row--stack">
     <span className="langs">{(['female','male'] as const).map(voice=>

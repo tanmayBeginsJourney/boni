@@ -17,10 +17,11 @@ export async function transcribe(audio: Blob, lang: Lang | undefined): Promise<s
   form.append('model_id', MODEL());
   form.append('file', audio, 'speech');
   form.append('tag_audio_events', 'false');
-  // English and Hinglish are left for the model to detect; a chosen Indian language is a strong hint.
-  if (lang && lang !== 'en' && lang !== 'hi') form.append('language_code', CODE[lang]);
+  // English is left for the model to detect; a chosen Indian language is a strong hint. Hindi is
+  // passed too, so the words come back in Devanagari rather than romanized Hindi.
+  if (lang && lang !== 'en') form.append('language_code', CODE[lang]);
   try {
-    const res = await fetch(STT_URL, { method: 'POST', headers: { 'xi-api-key': key }, body: form, signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(STT_URL, { method: 'POST', headers: { 'xi-api-key': key }, body: form, signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       console.warn(`listen: ${res.status}`);
       return null;

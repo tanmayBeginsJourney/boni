@@ -2,7 +2,7 @@
 // and as the last resort when a model reply cannot be used. With a key, Claude writes replies itself.
 // A line may have variants; `seed` (her words) picks one, so the same sentence is not heard twice running.
 import type { Card, Chip, Lang } from './types.js';
-import { BUSINESS, money } from './strings.js';
+import { money } from './strings.js';
 import { formatDay } from './dates.js';
 
 type L7 = Record<Lang, string>;
@@ -81,14 +81,20 @@ const HI = {
   price_plain: ['{item} का दाम ₹{price} रख दिया।', 'हो गया, {item} अब ₹{price} का।'],
   service_price: ['{item} का दाम ₹{price} रखिए। {hours} घंटे का काम, ₹{rate} घंटे के हिसाब से।', '{item} के ₹{price} लीजिए। {hours} घंटे लगते हैं, घंटे के ₹{rate} जोड़े हैं।'],
   service_assumed: ' घंटे का रेट ₹{rate} माना है, अलग हो तो बता दीजिए।',
-  order: [
-    'लिख लिया। {customer} के {qty} {item}, {day}। कुल ₹{total}, बाकी ₹{balance}।',
-    '{customer} का ऑर्डर दर्ज हो गया: {qty} {item}, {day}। ₹{paid} मिले, ₹{balance} बाकी।',
-    'हो गया जी। {customer}, {qty} {item}, {day}। अभी ₹{balance} लेने हैं।',
-  ],
-  order_delivered: ['{customer} का ऑर्डर दे दिया, लिख लिया। बाकी ₹{balance}।', 'ठीक है, {customer} का सामान पहुँच गया। ₹{balance} लेने बाकी हैं।'],
+  order: ["लिख लिया, {customer} के {qty} {item} {day} के लिए। कुल ₹{total} हुए, ₹{balance} बाकी हैं।", "{customer} का ऑर्डर लिख लिया, {qty} {item} {day} के लिए। ₹{paid} मिल गए, ₹{balance} बाकी हैं।", "हो गया जी, {customer} के {qty} {item} {day} के लिए लिख लिए। अभी ₹{balance} लेने हैं।"],
+  order_delivered: ["{customer} का ऑर्डर पहुँच गया, लिख लिया। अब ₹{balance} लेने बाकी हैं।", "ठीक है, {customer} का सामान पहुँच गया। ₹{balance} अभी लेने बाकी हैं।"],
   order_cancelled: ['{customer} का ऑर्डर रद्द कर दिया।', 'ठीक है, {customer} का ऑर्डर हटा दिया।'],
-  payment: ['{customer} से ₹{amount} मिले, लिख लिया। अब उनके ₹{balance} बाकी हैं।', '₹{amount} दर्ज कर दिए। {customer} से अभी ₹{balance} और लेने हैं।'],
+  assistant_readback: "आप मुझे {assistant} बुलाएँगी।",
+  profile_readback: "आपका नाम {name} है, और आप {town} में {work} का काम करती हैं।",
+  details: "{name} के बारे में लिखा है, {fields}।",
+  order_progress: "{customer} के {qty} {item} में से {done} पहुँच गए हैं।",
+  order_estimate: "{customer} के {item} का अंदाज़न दाम {total} है, पक्का होने पर बदल देंगे।",
+  ask_which_item: "किसका दाम बदलना है?",
+  ask_new_price: "{item} का नया दाम कितना रखूँ?",
+  ask_lower: ["हाँ जी, कितने रुपये कम करूँ?", "जी, {item} का दाम कितना कम करूँ?"],
+  ask_naap: "{customer} का {parts} कितना है?",
+  ask_raise: ["हाँ जी, कितने रुपये बढ़ाऊँ?", "जी, {item} का दाम कितना बढ़ाऊँ?"],
+  payment: ['{customer} से ₹{amount} मिले, लिख लिया। अब उनके ₹{balance} बाकी हैं।', '₹{amount} मिल गए, लिख लिए। {customer} से अभी ₹{balance} और लेने हैं।'],
   payment_clear: ['{customer} से ₹{amount} मिल गए। अब उनका कुछ बाकी नहीं।', '₹{amount} लिख लिए। {customer} का हिसाब साफ़ हो गया।'],
   today: ['आज {n} काम हैं। इस महीने ₹{in} आए, ₹{pending} लेने बाकी हैं।', 'आज के {n} काम ये रहे। ₹{pending} अभी लोगों से लेने हैं।'],
   today_none: ['आज कोई काम नहीं है। इस महीने ₹{in} आए, ₹{pending} लेने बाकी हैं।', 'आज का दिन खाली है। ₹{pending} अभी लेने बाकी हैं।'],
@@ -160,13 +166,19 @@ const EN: Table = {
   price_plain: ['{item} is now priced at ₹{price}.', 'Done, {item} is ₹{price} now.'],
   service_price: ['Charge ₹{price} for {item}. {hours} hours of work at ₹{rate} an hour.', 'Take ₹{price} for {item}. It is {hours} hours, counted at ₹{rate} an hour.'],
   service_assumed: ' I assumed ₹{rate} an hour. Tell me if your rate is different.',
-  order: [
-    'Written down. {customer}, {qty} {item}, {day}. Total ₹{total}, balance ₹{balance}.',
-    "{customer}'s order is in: {qty} {item}, {day}. ₹{paid} received, ₹{balance} to come.",
-    'Done. {customer}, {qty} {item}, {day}. ₹{balance} is still to be collected.',
-  ],
-  order_delivered: ["{customer}'s order is marked delivered. Balance ₹{balance}.", "All right, {customer}'s order has gone out. ₹{balance} is still to come."],
+  order: ["Done, {customer}'s {qty} {item} are written down for {day}. The total is ₹{total} and ₹{balance} is still to come.", "{customer}'s order for {qty} {item} is in for {day}. ₹{paid} came in and ₹{balance} is still to come.", "Done, {qty} {item} for {customer} by {day}. ₹{balance} is still to be collected."],
+  order_delivered: ["{customer}'s order is delivered and written down. ₹{balance} is still to come.", "All right, {customer}'s order has gone out. ₹{balance} is still to come."],
   order_cancelled: ["{customer}'s order is cancelled.", "All right, I have removed {customer}'s order."],
+  assistant_readback: "You will call me {assistant}.",
+  profile_readback: "Your name is {name}, and you do {work} in {town}.",
+  details: "Here is what I have for {name}: {fields}.",
+  order_progress: "{done} of {customer}'s {qty} {item} have gone out.",
+  order_estimate: "{customer}'s {item} is an estimate of {total} for now, and we can fix it once it is final.",
+  ask_which_item: "Which price should I change?",
+  ask_new_price: "What should the new price of {item} be?",
+  ask_lower: ["Sure, by how much should I lower it?", "Sure, how much less should {item} cost?"],
+  ask_naap: "What is {customer}'s {parts}?",
+  ask_raise: ["Sure, by how much should I raise it?", "Sure, how much more should {item} cost?"],
   payment: ['Got it, ₹{amount} from {customer}. They still owe ₹{balance}.', '₹{amount} noted. {customer} has ₹{balance} left to pay.'],
   payment_clear: ['₹{amount} received from {customer}. They owe nothing now.', "₹{amount} noted. {customer}'s account is clear."],
   today: ['You have {n} jobs today. This month ₹{in} came in and ₹{pending} is still owed.', "Here are today's {n} jobs. ₹{pending} is still to be collected."],
@@ -228,9 +240,19 @@ const MR: Table = {
   price_plain: '{item} चा भाव ₹{price} ठेवला.',
   service_price: '{item} चा भाव ₹{price} ठेवा. {hours} तासांचं काम, तासाला ₹{rate} प्रमाणे.',
   service_assumed: ' तासाचा दर ₹{rate} धरला आहे, वेगळा असेल तर सांगा.',
-  order: ['लिहून घेतलं. {customer}, {qty} {item}, {day}. एकूण ₹{total}, बाकी ₹{balance}.', '{customer} ची ऑर्डर नोंदवली: {qty} {item}, {day}. ₹{paid} मिळाले, ₹{balance} बाकी.'],
-  order_delivered: '{customer} ची ऑर्डर दिली, लिहून घेतलं. बाकी ₹{balance}.',
+  order: ["{customer} ची {qty} {item} ची ऑर्डर {day} साठी लिहून घेतली. एकूण ₹{total} झाले, ₹{balance} बाकी आहेत.", "{customer} ची ऑर्डर लिहिली, {day} साठी {qty} {item}. ₹{paid} मिळाले आणि ₹{balance} बाकी आहेत."],
+  order_delivered: "{customer} ची ऑर्डर पोहोचली, लिहून घेतलं. अजून ₹{balance} यायचे आहेत.",
   order_cancelled: '{customer} ची ऑर्डर रद्द केली.',
+  assistant_readback: "तुम्ही मला {assistant} म्हणाल.",
+  profile_readback: "तुमचं नाव {name} आहे, आणि तुम्ही {town} मध्ये {work} चं काम करता.",
+  details: "{name} बद्दल लिहिलेलं आहे, {fields}.",
+  order_progress: "{customer} च्या {qty} {item} पैकी {done} पोहोचले आहेत.",
+  order_estimate: "{customer} च्या {item} चा अंदाजे भाव {total} आहे, पक्का झाल्यावर बदलू.",
+  ask_which_item: "कोणाचा भाव बदलायचा?",
+  ask_new_price: "{item} चा नवीन भाव किती ठेवू?",
+  ask_lower: "हो, किती रुपये कमी करू?",
+  ask_naap: "{customer} यांचा {parts} किती आहे?",
+  ask_raise: "हो, किती रुपये वाढवू?",
   payment: ['{customer} कडून ₹{amount} मिळाले, लिहिलं. आता त्यांची ₹{balance} बाकी आहे.', '₹{amount} नोंदवले. {customer} कडून अजून ₹{balance} यायचे आहेत.'],
   payment_clear: ['{customer} कडून ₹{amount} मिळाले. आता त्यांची काही बाकी नाही.', '₹{amount} लिहिले. {customer} चा हिशोब पूर्ण झाला.'],
   today: 'आज {n} कामं आहेत. या महिन्यात ₹{in} आले, ₹{pending} यायचे बाकी आहेत.',
@@ -292,9 +314,19 @@ const GU: Table = {
   price_plain: '{item} નો ભાવ ₹{price} રાખ્યો.',
   service_price: '{item} નો ભાવ ₹{price} રાખો. {hours} કલાકનું કામ, કલાકના ₹{rate} પ્રમાણે.',
   service_assumed: ' કલાકનો દર ₹{rate} ધાર્યો છે, જુદો હોય તો કહો.',
-  order: ['લખી લીધું. {customer}, {qty} {item}, {day}. કુલ ₹{total}, બાકી ₹{balance}.', '{customer} નો ઓર્ડર નોંધાઈ ગયો: {qty} {item}, {day}. ₹{paid} મળ્યા, ₹{balance} બાકી.'],
-  order_delivered: '{customer} નો ઓર્ડર આપી દીધો, લખી લીધું. બાકી ₹{balance}.',
+  order: ["{customer} નો {qty} {item} નો ઓર્ડર {day} માટે લખી લીધો. કુલ ₹{total} થયા, ₹{balance} બાકી છે.", "{customer} નો ઓર્ડર લખી લીધો, {day} માટે {qty} {item}. ₹{paid} મળ્યા અને ₹{balance} બાકી છે."],
+  order_delivered: "{customer} નો ઓર્ડર પહોંચી ગયો, લખી લીધું. હજુ ₹{balance} લેવાના છે.",
   order_cancelled: '{customer} નો ઓર્ડર રદ કર્યો.',
+  assistant_readback: "તમે મને {assistant} કહેશો.",
+  profile_readback: "તમારું નામ {name} છે, અને તમે {town} માં {work} નું કામ કરો છો.",
+  details: "{name} વિશે લખેલું છે, {fields}.",
+  order_progress: "{customer} ના {qty} {item} માંથી {done} પહોંચી ગયા છે.",
+  order_estimate: "{customer} ના {item} નો અંદાજિત ભાવ {total} છે, પાકો થાય ત્યારે બદલીશું.",
+  ask_which_item: "કયો ભાવ બદલવો છે?",
+  ask_new_price: "{item} નો નવો ભાવ કેટલો રાખું?",
+  ask_lower: "હા જી, કેટલા રૂપિયા ઓછા કરું?",
+  ask_naap: "{customer}નું {parts} કેટલું છે?",
+  ask_raise: "હા જી, કેટલા રૂપિયા વધારું?",
   payment: ['{customer} પાસેથી ₹{amount} મળ્યા, લખી લીધું. હવે તેમના ₹{balance} બાકી છે.', '₹{amount} નોંધ્યા. {customer} પાસેથી હજુ ₹{balance} લેવાના છે.'],
   payment_clear: ['{customer} પાસેથી ₹{amount} મળી ગયા. હવે તેમનું કંઈ બાકી નથી.', '₹{amount} લખી લીધા. {customer} નો હિસાબ ચોખ્ખો થઈ ગયો.'],
   today: 'આજે {n} કામ છે. આ મહિને ₹{in} આવ્યા, ₹{pending} લેવાના બાકી છે.',
@@ -356,9 +388,19 @@ const PA: Table = {
   price_plain: '{item} ਦਾ ਰੇਟ ₹{price} ਰੱਖ ਦਿੱਤਾ।',
   service_price: '{item} ਦਾ ਰੇਟ ₹{price} ਰੱਖੋ। {hours} ਘੰਟੇ ਦਾ ਕੰਮ, ₹{rate} ਘੰਟੇ ਦੇ ਹਿਸਾਬ ਨਾਲ।',
   service_assumed: ' ਘੰਟੇ ਦਾ ਰੇਟ ₹{rate} ਮੰਨਿਆ ਹੈ, ਵੱਖਰਾ ਹੋਵੇ ਤਾਂ ਦੱਸੋ।',
-  order: ['ਲਿਖ ਲਿਆ ਜੀ। {customer}, {qty} {item}, {day}। ਕੁੱਲ ₹{total}, ਬਾਕੀ ₹{balance}।', '{customer} ਦਾ ਆਰਡਰ ਦਰਜ ਹੋ ਗਿਆ: {qty} {item}, {day}। ₹{paid} ਮਿਲੇ, ₹{balance} ਬਾਕੀ।'],
-  order_delivered: '{customer} ਦਾ ਆਰਡਰ ਦੇ ਦਿੱਤਾ, ਲਿਖ ਲਿਆ। ਬਾਕੀ ₹{balance}।',
+  order: ["{customer} ਦਾ {qty} {item} ਦਾ ਆਰਡਰ {day} ਲਈ ਲਿਖ ਲਿਆ। ਕੁੱਲ ₹{total} ਹੋਏ, ₹{balance} ਬਾਕੀ ਹਨ।", "{customer} ਦਾ ਆਰਡਰ ਲਿਖ ਲਿਆ, {day} ਲਈ {qty} {item}। ₹{paid} ਮਿਲੇ ਅਤੇ ₹{balance} ਬਾਕੀ ਹਨ।"],
+  order_delivered: "{customer} ਦਾ ਆਰਡਰ ਪਹੁੰਚ ਗਿਆ, ਲਿਖ ਲਿਆ। ਹਾਲੇ ₹{balance} ਲੈਣੇ ਬਾਕੀ ਹਨ।",
   order_cancelled: '{customer} ਦਾ ਆਰਡਰ ਰੱਦ ਕਰ ਦਿੱਤਾ।',
+  assistant_readback: "ਤੁਸੀਂ ਮੈਨੂੰ {assistant} ਕਹੋਗੇ।",
+  profile_readback: "ਤੁਹਾਡਾ ਨਾਮ {name} ਹੈ, ਅਤੇ ਤੁਸੀਂ {town} ਵਿੱਚ {work} ਦਾ ਕੰਮ ਕਰਦੇ ਹੋ।",
+  details: "{name} ਬਾਰੇ ਲਿਖਿਆ ਹੈ, {fields}।",
+  order_progress: "{customer} ਦੇ {qty} {item} ਵਿੱਚੋਂ {done} ਪਹੁੰਚ ਗਏ ਹਨ।",
+  order_estimate: "{customer} ਦੇ {item} ਦਾ ਅੰਦਾਜ਼ਨ ਰੇਟ {total} ਹੈ, ਪੱਕਾ ਹੋਣ ਤੇ ਬਦਲ ਦਿਆਂਗੇ।",
+  ask_which_item: "ਕਿਸ ਦਾ ਰੇਟ ਬਦਲਣਾ ਹੈ?",
+  ask_new_price: "{item} ਦਾ ਨਵਾਂ ਰੇਟ ਕਿੰਨਾ ਰੱਖਾਂ?",
+  ask_lower: "ਹਾਂ ਜੀ, ਕਿੰਨੇ ਰੁਪਏ ਘਟਾਵਾਂ?",
+  ask_naap: "{customer} ਦਾ {parts} ਕਿੰਨਾ ਹੈ?",
+  ask_raise: "ਹਾਂ ਜੀ, ਕਿੰਨੇ ਰੁਪਏ ਵਧਾਵਾਂ?",
   payment: ['{customer} ਤੋਂ ₹{amount} ਮਿਲੇ, ਲਿਖ ਲਿਆ। ਹੁਣ ਉਨ੍ਹਾਂ ਦੇ ₹{balance} ਬਾਕੀ ਹਨ।', '₹{amount} ਦਰਜ ਕਰ ਦਿੱਤੇ। {customer} ਤੋਂ ਹਾਲੇ ₹{balance} ਹੋਰ ਲੈਣੇ ਹਨ।'],
   payment_clear: ['{customer} ਤੋਂ ₹{amount} ਮਿਲ ਗਏ। ਹੁਣ ਉਨ੍ਹਾਂ ਦਾ ਕੁਝ ਬਾਕੀ ਨਹੀਂ।', '₹{amount} ਲਿਖ ਲਏ। {customer} ਦਾ ਹਿਸਾਬ ਸਾਫ਼ ਹੋ ਗਿਆ।'],
   today: 'ਅੱਜ {n} ਕੰਮ ਹਨ। ਇਸ ਮਹੀਨੇ ₹{in} ਆਏ, ₹{pending} ਲੈਣੇ ਬਾਕੀ ਹਨ।',
@@ -420,9 +462,19 @@ const TA: Table = {
   price_plain: '{item} விலை ₹{price} என வைத்துவிட்டேன்.',
   service_price: '{item} க்கு ₹{price} வாங்குங்கள். {hours} மணி நேர வேலை, மணிக்கு ₹{rate} கணக்கில்.',
   service_assumed: ' மணிக்கு ₹{rate} என்று எடுத்துக்கொண்டேன், வேறாக இருந்தால் சொல்லுங்கள்.',
-  order: ['எழுதிவிட்டேன். {customer}, {qty} {item}, {day}. மொத்தம் ₹{total}, பாக்கி ₹{balance}.', '{customer} ஆர்டர் பதிவாகிவிட்டது: {qty} {item}, {day}. ₹{paid} வந்தது, ₹{balance} பாக்கி.'],
-  order_delivered: '{customer} ஆர்டர் கொடுத்தாயிற்று, எழுதிவிட்டேன். பாக்கி ₹{balance}.',
+  order: ["{customer} அவர்களின் {qty} {item} ஆர்டரை {day} க்கு எழுதிவிட்டேன். மொத்தம் ₹{total}, இன்னும் ₹{balance} பாக்கி இருக்கிறது.", "{customer} ஆர்டரை எழுதிவிட்டேன், {day} க்கு {qty} {item}. ₹{paid} வந்தது, இன்னும் ₹{balance} வர வேண்டும்."],
+  order_delivered: "{customer} ஆர்டர் போய்ச் சேர்ந்தது, எழுதிவிட்டேன். இன்னும் ₹{balance} வர வேண்டும்.",
   order_cancelled: '{customer} ஆர்டரை ரத்து செய்துவிட்டேன்.',
+  assistant_readback: "என்னை {assistant} என்று அழைப்பீர்கள்.",
+  profile_readback: "உங்கள் பெயர் {name}, நீங்கள் {town} இல் {work} வேலை செய்கிறீர்கள்.",
+  details: "{name} பற்றி எழுதியிருப்பது, {fields}.",
+  order_progress: "{customer} அவர்களின் {qty} {item} இல் {done} போய்ச் சேர்ந்துவிட்டது.",
+  order_estimate: "{customer} அவர்களின் {item} தோராயமான விலை {total}, உறுதியானதும் மாற்றலாம்.",
+  ask_which_item: "எதன் விலையை மாற்ற வேண்டும்?",
+  ask_new_price: "{item} புதிய விலை எவ்வளவு வைக்கட்டும்?",
+  ask_lower: "சரி, எவ்வளவு ரூபாய் குறைக்கட்டும்?",
+  ask_naap: "{customer} அவர்களின் {parts} எவ்வளவு?",
+  ask_raise: "சரி, எவ்வளவு ரூபாய் ஏற்றட்டும்?",
   payment: ['{customer} இடமிருந்து ₹{amount} வந்தது, எழுதிவிட்டேன். இன்னும் ₹{balance} பாக்கி இருக்கிறது.', '₹{amount} பதிவு செய்தேன். {customer} இன்னும் ₹{balance} தர வேண்டும்.'],
   payment_clear: ['{customer} இடமிருந்து ₹{amount} வந்துவிட்டது. இனி அவர்கள் பாக்கி எதுவும் இல்லை.', '₹{amount} எழுதிவிட்டேன். {customer} கணக்கு முடிந்தது.'],
   today: 'இன்று {n} வேலைகள் இருக்கின்றன. இந்த மாதம் ₹{in} வந்தது, ₹{pending} இன்னும் வர வேண்டும்.',
@@ -484,9 +536,19 @@ const TE: Table = {
   price_plain: '{item} ధర ₹{price} గా పెట్టాను.',
   service_price: '{item} కు ₹{price} తీసుకోండి. {hours} గంటల పని, గంటకు ₹{rate} లెక్కన.',
   service_assumed: ' గంటకు ₹{rate} అనుకున్నాను, వేరే అయితే చెప్పండి.',
-  order: ['రాసేశాను. {customer}, {qty} {item}, {day}. మొత్తం ₹{total}, బాకీ ₹{balance}.', '{customer} ఆర్డర్ నమోదైంది: {qty} {item}, {day}. ₹{paid} వచ్చింది, ₹{balance} బాకీ.'],
-  order_delivered: '{customer} ఆర్డర్ ఇచ్చేశారు, రాసుకున్నాను. బాకీ ₹{balance}.',
+  order: ["{customer} గారి {qty} {item} ఆర్డర్ {day} కి రాసేశాను. మొత్తం ₹{total}, ఇంకా ₹{balance} బాకీ ఉంది.", "{customer} ఆర్డర్ రాసుకున్నాను, {day} కి {qty} {item}. ₹{paid} వచ్చింది, ఇంకా ₹{balance} రావాలి."],
+  order_delivered: "{customer} ఆర్డర్ చేరింది, రాసుకున్నాను. ఇంకా ₹{balance} రావాలి.",
   order_cancelled: '{customer} ఆర్డర్ రద్దు చేశాను.',
+  assistant_readback: "మీరు నన్ను {assistant} అని పిలుస్తారు.",
+  profile_readback: "మీ పేరు {name}, మీరు {town} లో {work} పని చేస్తారు.",
+  details: "{name} గురించి రాసింది, {fields}.",
+  order_progress: "{customer} గారి {qty} {item} లో {done} చేరాయి.",
+  order_estimate: "{customer} గారి {item} అంచనా ధర {total}, ఖరారయ్యాక మారుద్దాం.",
+  ask_which_item: "దేని ధర మార్చాలి?",
+  ask_new_price: "{item} కొత్త ధర ఎంత పెట్టాలి?",
+  ask_lower: "సరే, ఎన్ని రూపాయలు తగ్గించాలి?",
+  ask_naap: "{customer} గారి {parts} ఎంత?",
+  ask_raise: "సరే, ఎన్ని రూపాయలు పెంచాలి?",
   payment: ['{customer} నుండి ₹{amount} వచ్చింది, రాసుకున్నాను. ఇంకా ₹{balance} బాకీ ఉంది.', '₹{amount} నమోదు చేశాను. {customer} ఇంకా ₹{balance} ఇవ్వాలి.'],
   payment_clear: ['{customer} నుండి ₹{amount} వచ్చేసింది. ఇక వారి బాకీ ఏమీ లేదు.', '₹{amount} రాసుకున్నాను. {customer} లెక్క పూర్తయింది.'],
   today: 'ఈ రోజు {n} పనులు ఉన్నాయి. ఈ నెల ₹{in} వచ్చింది, ₹{pending} ఇంకా రావాలి.',
@@ -528,6 +590,16 @@ const LINES: Record<Lang, Table> = { hi: HI, en: EN, mr: MR, gu: GU, pa: PA, ta:
 
 type Vars = Record<string, string | number | undefined>;
 
+const AND: Record<Lang, string> = { hi: "और", en: "and", mr: "आणि", gu: "અને", pa: "ਅਤੇ", ta: "மற்றும்", te: "మరియు" };
+
+/** "a", "a और b", "a, b और c": a spoken list joined the way a person says it. */
+export function listOf(parts: string[], lang: Lang): string {
+  const xs = parts.map((p) => p.trim()).filter(Boolean);
+  if (xs.length <= 1) return xs.join('');
+  return xs.slice(0, -1).join(', ') + ' ' + (AND[lang] ?? AND.en) + ' ' + xs[xs.length - 1];
+}
+
+
 const variantsOf = (t: Tpl): readonly string[] => (typeof t === 'string' ? [t] : t);
 
 /** A small stable hash of her words, so the same input always picks the same variant. */
@@ -548,7 +620,10 @@ export function indianNumber(n: number): string {
 
 /** The line in her language. `seed` picks among variants; without it the first is used. */
 export function line(key: LineKey, lang: Lang, vars: Vars = {}, seed?: string): string {
-  const all = variantsOf((LINES[lang] ?? LINES.hi)[key] ?? LINES.en[key]);
+  const every = variantsOf((LINES[lang] ?? LINES.hi)[key] ?? LINES.en[key]);
+  // A wording that would say "₹0 received" is skipped when nothing was received.
+  const fit = every.filter((t) => !/\{(paid|amount|advance)\}/.test(t) || ['paid', 'amount', 'advance'].every((k) => !(k in vars) || vars[k] !== 0));
+  const all = fit.length ? fit : every;
   const tpl = all[seed === undefined ? 0 : hashOf(seed) % all.length];
   return tpl
     .replace(/\{(\w+)\}/g, (_, k: string) => {
@@ -599,8 +674,8 @@ export function fallbackLine(card: Card, lang: Lang, extra: { today?: string; se
       );
     case 'order': {
       const o = card.order;
-      if (o.estimate && o.status!=='cancelled') return [o.customer,o.item,BUSINESS[lang].estimate,money(o.total)].join(' · ');
-      if (o.status === 'open' && o.fulfilled) return [o.customer,o.item,BUSINESS[lang].progress,o.fulfilled+' / '+o.qty].join(' · ');
+      if (o.estimate && o.status!=='cancelled') return L('order_estimate', { customer: o.customer, item: o.item, total: money(o.total) });
+      if (o.status === 'open' && o.fulfilled) return L('order_progress', { customer: o.customer, item: o.item, qty: o.qty, done: o.fulfilled });
       if (o.status === 'cancelled') return L('order_cancelled', { customer: o.customer });
       if (o.status === 'delivered') return L('order_delivered', { customer: o.customer, balance: card.balance });
       return L('order', {
@@ -621,7 +696,8 @@ export function fallbackLine(card: Card, lang: Lang, extra: { today?: string; se
       return L(card.saved >= 0 ? 'ledger' : 'ledger_minus', { in: card.in, out: card.out, saved: card.saved, pending: card.pending });
     case 'report': return [card.title,...card.rows.map(r => r.label + ' ' + r.value)].join('. ');
     case 'details':
-      return [card.customer.name, ...card.customer.fields.map(f => f.label + ' ' + f.value)].join(', ');
+      if (!card.customer.fields.length) return card.customer.name;
+      return L('details', { name: card.customer.name, fields: listOf(card.customer.fields.map(f => f.label + ' ' + f.value), lang) });
     case 'catalog':
       return L(card.items.length ? 'catalog' : 'catalog_none', { n: card.items.length });
     case 'customers': {
@@ -636,4 +712,19 @@ export function fallbackLine(card: Card, lang: Lang, extra: { today?: string; se
     case 'links':
       return L('links', { query: card.query });
   }
+}
+
+/**
+ * Her profile said back as a sentence, not a list of fields: "आपका नाम सुनीता है, और आप करनाल में
+ * अचार का काम करती हैं।" For the readback before a profile is saved.
+ */
+export function profileSentence(p: { name?: string; town?: string; work?: string; assistant?: string }, lang: Lang): string {
+  const parts: string[] = [];
+  if (p.name && p.town && p.work) parts.push(line('profile_readback', lang, { name: p.name, town: p.town, work: p.work }));
+  else {
+    const bits = [p.name, p.work, p.town].filter((x): x is string => !!x?.trim());
+    if (bits.length) parts.push(listOf(bits, lang) + (lang === 'hi' || lang === 'pa' ? '।' : '.'));
+  }
+  if (p.assistant) parts.push(line('assistant_readback', lang, { assistant: p.assistant }));
+  return parts.join(' ');
 }

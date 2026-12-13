@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import type { Lang, Photo, State, TurnRequest } from '../shared/types.js';
 import { EMPTY_STATE } from '../shared/types.js';
-import { seedShop } from '../shared/seed.js';
+import { pickleBook, seedShop } from '../shared/seed.js';
 import { everyLine } from '../shared/lines.js';
 import { DEFAULT_MODEL, hasKey, runTurn, type TurnTrace } from '../server/agent.js';
 import { runTool } from '../server/tools.js';
@@ -19,7 +19,7 @@ try {
 
 const TODAY = '2026-11-30'; // a Monday; Friday is 2026-12-04, Saturday 2026-12-05
 const ctx = { today: TODAY, now: '10:00', lang: 'hi' as Lang };
-const seed = () => seedShop('sunita', TODAY);
+const seed = () => pickleBook(TODAY);
 const rita = () => seedShop('rita', TODAY);
 
 type Script = 'deva' | 'latin' | 'gujr' | 'guru' | 'taml' | 'telu';
@@ -228,11 +228,12 @@ const CASES: Case[] = [
   },
   {
     name: 'hi  appointment clash',
-    text: 'पूजा का फेशियल शुक्रवार दोपहर 2 बजे लिख लो',
-    state: rita(),
+    text: 'नेहा जी का फेशियल शनिवार शाम 6 बजे लिख लो',
+    // पूजा's four-hour bridal mehndi from 17:00 on Saturday covers 18:00.
+    state: runTool('add_order', rita(), { customer: 'पूजा', item: 'दुल्हन मेहंदी', day: 'sat', time: '17:00', advance: 500 }, ctx).state,
     script: 'deva',
     // Refusing from the state block without calling add_order is as good as the tool refusing.
-    check: where('the clash should be refused and कविता named', (t, b) => t.state.orders.length === b.orders.length && t.say.includes('कविता')),
+    check: where('the clash should be refused and पूजा named', (t, b) => t.state.orders.length === b.orders.length && t.say.includes('पूजा')),
   },
   {
     name: 'hi  reminder',
@@ -315,7 +316,7 @@ const CASES: Case[] = [
   // ---- the voice
   { name: 'chat hi  small talk', text: 'और साथी, कैसी हो? सब ठीक?', state: seed(), script: 'deva', check: chat() },
   { name: 'chat hinglish small talk', text: 'aur batao, sab theek chal raha hai na?', state: seed(), script: 'latin', check: chat(notEnglish) },
-  { name: 'chat en  small talk', text: 'How are you doing today?', lang: 'en', state: seedShop('sunita', TODAY, 'en'), script: 'latin', check: chat(says('reply should be English', /\b(i|you|the|is|are|am|and|your)\b/i)) },
+  { name: 'chat en  small talk', text: 'How are you doing today?', lang: 'en', state: pickleBook(TODAY, 'en'), script: 'latin', check: chat(says('reply should be English', /\b(i|you|the|is|are|am|and|your)\b/i)) },
   { name: 'chat hi  greeting only', text: 'नमस्ते', state: seed(), script: 'deva', check: chat() },
   { name: 'chat hi  greeting, new', text: 'नमस्ते', state: EMPTY_STATE, script: 'deva', check: chat() },
   { name: 'chat hinglish who are you', text: 'tum kaun ho?', state: seed(), script: 'latin', check: chat(notEnglish, says('reply should say she is Saathi', /saa?thi/i)) },
@@ -326,7 +327,7 @@ const CASES: Case[] = [
   { name: 'chat hi  off-topic, a year', text: 'भारत कब आज़ाद हुआ था?', state: seed(), script: 'deva', check: chat(says('the question should be answered, with 1947', /1947|१९४७|सैंतालीस/)) },
   { name: 'chat hi  off-topic, cooking', text: 'चाय में अदरक पहले डालूँ या बाद में?', state: seed(), script: 'deva', check: chat(says('the question should be answered, about ginger', /अदरक|पानी|उबाल|पहले|बाद/)) },
   { name: 'chat hinglish joke', text: 'ek chhota sa joke sunao na', state: seed(), script: 'latin', check: chat(notEnglish) },
-  { name: 'chat ta  tired', text: 'இன்று ரொம்ப வேலை, களைப்பா இருக்கு', lang: 'ta', state: seedShop('sunita', TODAY, 'ta'), script: 'taml', check: chat() },
+  { name: 'chat ta  tired', text: 'இன்று ரொம்ப வேலை, களைப்பா இருக்கு', lang: 'ta', state: pickleBook(TODAY, 'ta'), script: 'taml', check: chat() },
   {
     name: 'chat hi  two orders running',
     pre: 'शर्मा आंटी, 10 जार, शनिवार तक, 200 एडवांस',

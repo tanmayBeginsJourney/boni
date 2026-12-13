@@ -31,7 +31,7 @@ export function Book({ctx,close}:{ctx:Ctx;close:()=>void}) {
     if (details) card.rows.push(...details.fields);
     return show(card);
   };
-  const jobs=(orders:Order[])=>orders.map(o=>({label:[o.customer,o.item,o.ready&&b.ready].filter(Boolean).join(' · '),
+  const jobs=(orders:Order[])=>orders.map(o=>({label:[o.customer,o.item,o.ready&&b.ready].filter(Boolean).join(', '),
     value:[o.due,o.time].filter(Boolean).join(' '),open:o.planId?account(o.customer):job(o)}));
   const entries=data.ledger.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date));
   return <>
@@ -40,14 +40,14 @@ export function Book({ctx,close}:{ctx:Ctx;close:()=>void}) {
     {section(s.today,jobs(work.due))}
     {section(s.stillOwed,customers.filter(c=>c.balance>0).map(c=>{
       const first=data.orders.filter(o=>customerKey(o.customer)===customerKey(c.name)&&balanceOf(o)>0).map(o=>o.due).sort()[0];
-      return {label:c.name+' · '+first,value:money(c.balance),open:()=>void send(chip('reminder',lang,c.name).say!,'chip')};
+      return {label:c.name+', '+first,value:money(c.balance),open:()=>void send(chip('reminder',lang,c.name).say!,'chip')};
     }))}
     {section(s.upcoming,jobs(work.upcoming))}
-    {section(s.customers,customers.map(c=>({label:c.name+' · '+c.orders,value:money(c.balance),open:account(c.name)})))}
+    {section(s.customers,customers.map(c=>({label:c.name+', '+c.orders,value:money(c.balance),open:account(c.name)})))}
     {section(s.priceList,data.items.map(i=>({label:i.name,value:money(i.price),open:show({kind:'catalog',items:[i]})})))}
-    {[...new Set(entries.map(e=>e.date.slice(0,7)))].map(m=><div key={m}>{section(s.book+' · '+m,entries.filter(e=>e.date.startsWith(m)).map(e=>{
+    {[...new Set(entries.map(e=>e.date.slice(0,7)))].map(m=><div key={m}>{section(s.book+', '+m,entries.filter(e=>e.date.startsWith(m)).map(e=>{
       const o=data.orders.find(o=>o.id===e.orderId);
-      return {label:[e.date,e.note,methodLabel(e.method,lang)].filter(Boolean).join(' · '),value:(e.kind==='in'?'+':'−')+money(e.amount),open:o?job(o):()=>openCard(ledgerCard(data,e.date))};
+      return {label:[e.date,e.note,methodLabel(e.method,lang)].filter(Boolean).join(', '),value:(e.kind==='in'?'+':'−')+money(e.amount),open:o?job(o):()=>openCard(ledgerCard(data,e.date))};
     }))}</div>)}
   </>;
 }

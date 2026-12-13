@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { State } from '../shared/types.js';
 import { EMPTY_STATE } from '../shared/types.js';
 import { resolveDay, formatDay, formatMonth, formatTime } from '../shared/dates.js';
-import { seedShop } from '../shared/seed.js';
+import { pickleBook, seedShop } from '../shared/seed.js';
 import { matchName, runTool, toolDefinitions, TOOLS, type Ctx } from '../server/tools.js';
 
 const TODAY = '2026-11-30'; // a Monday
 const ctx: Ctx = { today: TODAY, now: '10:00', lang: 'hi' };
-const sunita = () => seedShop('sunita', TODAY);
+const sunita = () => pickleBook(TODAY);
 const rita = () => seedShop('rita', TODAY);
 const run = (name: string, state: State, input: unknown, c: Ctx = ctx) => runTool(name, state, input, c);
 
@@ -121,17 +121,20 @@ describe('tools', () => {
   });
 
   it('refuses an overlapping appointment and names the other customer', () => {
-    const s = rita(); // कविता, फेशियल, Friday 14:00, one hour
-    const clash = run('add_order', s, { customer: 'पूजा', item: 'फेशियल', day: 'fri', time: '14:30' });
-    expect(String(clash.result.error)).toContain('कविता');
-    expect(clash.errorLine).toContain('कविता');
-    expect(clash.state).toBe(s);
-    // A four-hour bridal booking from 11:00 runs into the 14:00 facial.
-    const long = run('add_order', s, { customer: 'पूजा', item: 'दुल्हन मेहंदी', day: 'fri', time: '11:00' });
-    expect(String(long.result.error)).toContain('कविता');
-    const fine = run('add_order', s, { customer: 'पूजा', item: 'फेशियल', day: 'fri', time: '15:00' });
+    const s = rita(); // rate card: फेशियल takes one hour, दुल्हन मेहंदी four
+    const booked = run('add_order', s, { customer: 'पूजा', item: 'दुल्हन मेहंदी', day: 'sat', time: '17:00', advance: 500 });
+    expect(booked.result.error).toBeUndefined();
+    expect(booked.state.orders.at(-1)).toMatchObject({ time: '17:00', hours: 4, total: 2000, paid: 500, due: '2026-12-05' });
+    // The facial at 18:00 falls inside the four-hour bridal booking.
+    const clash = run('add_order', booked.state, { customer: 'नेहा', item: 'फेशियल', day: 'sat', time: '18:00' });
+    expect(String(clash.result.error)).toContain('पूजा');
+    expect(clash.errorLine).toContain('पूजा');
+    expect(clash.state).toBe(booked.state);
+    // A one-hour facial from 16:30 runs into it too.
+    expect(String(run('add_order', booked.state, { customer: 'नेहा', item: 'फेशियल', day: 'sat', time: '16:30' }).result.error)).toContain('पूजा');
+    const fine = run('add_order', booked.state, { customer: 'नेहा', item: 'फेशियल', day: 'sun', time: '11:00' });
     expect(fine.result.error).toBeUndefined();
-    expect(fine.state.orders.at(-1)).toMatchObject({ time: '15:00', hours: 1, total: 300, due: '2026-12-04' });
+    expect(fine.state.orders.at(-1)).toMatchObject({ time: '11:00', hours: 1, total: 300, due: '2026-12-06' });
   });
 
   it('refuses a payment over the balance and states the balance', () => {
@@ -196,7 +199,21 @@ describe('tools', () => {
     expect(run('make_poster', rita(), {}).card).toMatchObject({ variant: 'rate_card' });
     const r = rita();
     expect(run('add_order', r, { customer: 'पूजा', day: 'tomorrow' }).result.error).toBeTruthy();
-    expect(run('set_price', r, { price: 50 }).result.error).toBeTruthy();
+    const which = run('set_price', r, { price: 50 });
+    expect(which.result.error).toBeUndefined();
+    expect(which.state).toBe(r);
+    expect(which.ask?.options.length).toBeGreaterThan(1);
+  });
+
+  it('asks how much for a raise with no amount, as a question and not a failure', () => {
+    const s = sunita();
+    const up = run('set_price', s, { change: 'raise' });
+    expect(up.result.error).toBeUndefined();
+    expect(up.state).toBe(s);
+    expect(up.ask?.question).toMatch(/कितन/);
+    expect(up.ask?.question).not.toMatch(/माफ़|नहीं/);
+    expect(run('set_price', s, { change: 'lower' }, { ...ctx, lang: 'en' }).ask?.question).toMatch(/how much/i);
+    expect(run('set_price', s, {}).ask?.question).toBeTruthy();
   });
 
   it('matches a customer named in another script', () => {
@@ -271,5 +288,17 @@ describe('tools', () => {
     expect(out.state.profile).toMatchObject({ name: 'सुनीता', town: 'करनाल', work: 'आम का अचार', kind: 'goods' });
     expect(out.card?.kind).toBe('today');
     expect(run('save_profile', EMPTY_STATE, { town: 'करनाल' }).result.error).toBeTruthy();
+  });
+});
+
+describe('spoken wording', () => {
+  it('says lists and profiles as sentences, not keyword dumps', async () => {
+    const { listOf, profileSentence, line } = await import('../shared/lines.js');
+    expect(listOf(['a', 'b', 'c'], 'en')).toBe('a, b and c');
+    expect(listOf(['क', 'ख'], 'hi')).toBe('क और ख');
+    expect(profileSentence({ name: 'स्नेहा', town: 'चंडीगढ़', work: 'ब्यूटी पार्लर' }, 'hi')).toBe('आपका नाम स्नेहा है, और आप चंडीगढ़ में ब्यूटी पार्लर का काम करती हैं।');
+    for (const lang of ['hi', 'en', 'mr', 'gu', 'pa', 'ta', 'te'] as const) {
+      expect(line('order', lang, { customer: 'X', qty: 2, item: 'Y', day: 'Z', total: 80, paid: 0, balance: 80 })).not.toContain('·');
+    }
   });
 });

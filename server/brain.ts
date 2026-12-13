@@ -272,7 +272,7 @@ function parseCost(text: string, state: State, over: { units?: number; unit?: st
   return { kind: 'tool', tool: 'price_batch', input: { item, unit: u, units, lines, hours } };
 }
 
-function extractTime(text: string): { time?: string; rest: string } {
+export function extractTime(text: string): { time?: string; rest: string } {
   const t = asciiDigits(text);
   const m =
     /(\d{1,2})(?::(\d{2}))?\s*(बजे|baje|बजकर|o'?clock|pm|am|p\.m\.|a\.m\.)/i.exec(t) ?? /(?:^|\s)(\d{1,2}):(\d{2})(?=\s|,|$)()/.exec(t);
@@ -291,6 +291,12 @@ function extractTime(text: string): { time?: string; rest: string } {
   if (h > 23) return { rest: text };
   const rest = (t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length)).replace(/सुबह|सवेरे|दोपहर|शाम|रात/g, ' ');
   return { time: `${String(h).padStart(2, '0')}:${min}`, rest };
+}
+
+/** A day word in her answer ("रविवार", "kal"), as the key add_order takes, or undefined. */
+export function dayWord(text: string): string | undefined {
+  for (const w of norm(text).split(/[\s,।.?!]+/)) if (DAYS[w]) return DAYS[w];
+  return undefined;
 }
 
 function cleanName(words: { w: string; raw: string }[]): string {

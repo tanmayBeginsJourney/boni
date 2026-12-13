@@ -37,7 +37,7 @@ export function Grid({fields}:{fields:{label:string;value:string}[]}){
 export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ctx:Ctx;time?:string;flat?:boolean;stale?:boolean}){
   const st=useStore(), {profile,s,lang,today}=ctx;
   const target:Card|null=show.kind==='help'?null:show;
-  const say=(t:string)=>display(t,lang,assistant(profile,st.contact));
+  const say=(t:string)=>display(t,lang,assistant(profile,st.contact,st.lang));
   const [rendered,setRendered]=useState<{key:string;files:File[]}|null>(null);
   const posterCard: CardOf<'poster'> | null =
     show?.kind === 'poster' ? show : target?.kind === 'poster' ? target : null;
@@ -103,7 +103,7 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
 
   const hi=lang==='hi', b=BUSINESS[lang];
   const title=(h:string,e:string)=>hi?h:e;
-  const due=title('baaki','due'),paid=title('mil gaya','paid');
+  const due=title('बाकी','due'),paid=title('मिल गया','paid');
   const chip=(isDue:boolean)=><span className={'bn-chip bn-chip--'+(isDue?'due':'paid')}>{isDue?due:paid}</span>;
   const rows:ReactNode[]=[];
   function row(label:string,value:ReactNode,tag?:boolean){
@@ -118,28 +118,28 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
   switch(show.kind){
     case 'order':{
       const o=show.order;
-      head=o.status==='cancelled'?s.status.cancelled:o.ready?b.ready:o.status==='delivered'?s.status.delivered:o.customerFields?.length?title('Naap aur order','Measurements'):repair?title('Kaam likh liya','Visit booked'):o.time?title('Booking pakki','Booking confirmed'):title('Order likh liya','Order saved');
+      head=o.status==='cancelled'?s.status.cancelled:o.ready?b.ready:o.status==='delivered'?s.status.delivered:o.customerFields?.length?title('नाप और ऑर्डर','Measurements'):repair?title('काम लिख लिया','Visit booked'):o.time?title('बुकिंग पक्की','Booking confirmed'):title('ऑर्डर लिख लिया','Order saved');
       subject=name(o.customer)+', '+o.item;
       sub=[when(o.due,lang),o.time&&hour(o.time,lang)].filter(Boolean).join(', ');
       if(o.customerFields) rows.push(<Grid key="fields" fields={o.customerFields.map(f=>({label:say(f.label),value:say(f.value)}))}/>);
-      if(o.qty!==1)row(title('Kitne','Quantity'),String(o.qty));
+      if(o.qty!==1)row(title('कितने','Quantity'),String(o.qty));
       if(o.fulfilled)row(b.progress,String(o.fulfilled));
-      if(o.status!=='cancelled')row(o.estimate?b.estimate:'Total',cash(o.total));
-      if(o.paid)row(o.advanceKept?b.kept:o.status==='delivered'?paid:'Advance',cash(o.paid),false);
+      if(o.status!=='cancelled')row(o.estimate?b.estimate:title('कुल','Total'),cash(o.total));
+      if(o.paid)row(o.advanceKept?b.kept:o.status==='delivered'?paid:title('अग्रिम','Advance'),cash(o.paid),false);
       if(o.refundDue)sum(b.refund,o.refundDue);
       else if(!o.estimate&&o.status!=='cancelled')sum(due,show.balance,show.balance>0);
       note=o.note??''; break;
     }
     case 'payment':
-      head=repair?title('Bill bana','Bill'):title('Paisa mila','Payment received');subject=name(show.customer);
-      sum(paid,show.amount,false);note=due+' · '+cash(show.balance);break;
+      head=repair?title('बिल तैयार है','Bill'):title('पैसे मिल गए','Payment received');subject=name(show.customer);
+      sum(paid,show.amount,false);note=due+', '+cash(show.balance);break;
     case 'service_price':
     case 'price':{
-      const i=show.item;subject=i.name;head=title('Daam nikala','Price');
+      const i=show.item;subject=i.name;head=title('दाम निकाल लिया','Price');
       if(show.kind==='price'){
         const sheet=i.sheet;
         if(sheet) {sub=sheet.units+' '+i.unit;sheet.lines.forEach(l=>row(l.label,cash(l.amount)))}
-        if(i.unitCost!=null){row(title('Ek ka kharch','Unit cost'),cash(i.unitCost));note=title('Bache','Earnings')+' · '+cash(show.profitPerUnit)}
+        if(i.unitCost!=null){row(title('एक का खर्च','Unit cost'),cash(i.unitCost));note=title('बचे','Earnings')+', '+cash(show.profitPerUnit)}
       }else{
         row(s.material,cash(show.material));row(s.travel,cash(show.travel));row(show.hours+' × '+cash(show.hourlyRate),show.difficulty);
       }
@@ -149,23 +149,23 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
       head=show.title;sub=when(show.date,lang);show.rows.forEach(r=>row(r.label,r.value));
       if(show.fee)rows.push(<Fee key="fee" lang={lang} amount={show.fee} week={show.date}/>);break;
     case 'details':
-      head=title('Naap aur jaankari','Customer details');subject=name(show.customer.name);sub=when(show.customer.updated,lang);
+      head=title('नाप और जानकारी','Customer details');subject=name(show.customer.name);sub=when(show.customer.updated,lang);
       rows.push(<Grid key="grid" fields={show.customer.fields.map(f=>({label:say(f.label),value:say(f.value)}))}/>);break;
     case 'catalog':
-      head='Rate card';subject=profile?.work??'';show.items.forEach(i=>row(i.name,cash(i.price)));break;
+      head=title('रेट कार्ड','Rate card');subject=profile?.work??'';show.items.forEach(i=>row(i.name,cash(i.price)));break;
     case 'customers':
-      head=title('Kiska baaki','Customer balances');
+      head=title('किसका कितना बाकी है','Customer balances');
       show.rows.forEach(r=>row(name(r.name),cash(r.balance),!!r.balance));sum(due,show.rows.reduce((n,r)=>n+r.balance,0));break;
     case 'ledger':
-      head=title('Mahine ka hisaab','This month');
-      row(title('Aaye','Received'),cash(show.in));row(title('Kharch','Spent'),cash(show.out));row(due,cash(show.pending),show.pending>0);
-      sum(title('Bache','Net'),show.saved);break;
+      head=title('महीने का हिसाब','This month');
+      row(title('आए','Received'),cash(show.in));row(title('खर्च','Spent'),cash(show.out));row(due,cash(show.pending),show.pending>0);
+      sum(title('बचे','Net'),show.saved);break;
     case 'today':
-      head=title('Aaj ka kaam','Today’s work');
-      [...show.due,...show.upcoming].forEach(o=>row(name(o.customer)+' · '+o.item,[o.due!==today&&when(o.due,lang,today),o.time&&hour(o.time,lang),balanceOf(o)?cash(balanceOf(o)):null].filter(Boolean).join(' · ')));
+      head=title('आज का काम','Today’s work');
+      [...show.due,...show.upcoming].forEach(o=>row(name(o.customer)+', '+o.item,[o.due!==today&&when(o.due,lang,today),o.time&&hour(o.time,lang),balanceOf(o)?cash(balanceOf(o)):null].filter(Boolean).join(', ')));
       if(!rows.length)note=s.emptyToday;break;
-    case 'message':head=title('Bhejne ke liye','Message');subject=name(show.to);note=show.text;break;
-    case 'poster':head=title('Poster taiyaar','Poster ready');if(!previews.length){subject=show.title;note=show.lines.join(' ')}break;
+    case 'message':head=title('भेजने के लिए','Message');subject=name(show.to);note=show.text;break;
+    case 'poster':head=title('पोस्टर तैयार है','Poster ready');if(!previews.length){subject=show.title;note=show.lines.join(' ')}break;
     case 'links':
       head=show.query;
       for(const l of [...(show.results??[]),{title:'YouTube',url:show.youtube},{title:s.links.images,url:show.images}]){
@@ -177,7 +177,7 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
   const currentOrder=show.kind==='order'?ctx.data.orders.find(o=>o.id===show.order.id):null;
   const outdated=show.kind==='order'&&(!currentOrder||currentOrder.status!==show.order.status||currentOrder.paid!==show.order.paid||currentOrder.total!==show.order.total||currentOrder.due!==show.order.due||currentOrder.time!==show.order.time||currentOrder.item!==show.order.item||currentOrder.customer!==show.order.customer);
   const canSend=!stale && !outdated && (['catalog','message','poster','payment','details'].includes(show.kind)||show.kind==='order'&&show.order.status!=='cancelled'||show.kind==='report'&&show.image);
-  const forward=title('WhatsApp par bhejo','Share on WhatsApp');
+  const forward=title('WhatsApp पर भेजें','Share on WhatsApp');
   const content=<><div className="bn-card">
     <div className="bn-card__head"><img className="bn-mark" height={22} alt="" src="/assets/logos/boni-mark-ink.svg"/><span className="bn-card__label">{say(head)}</span></div>
     <div className="bn-card__body">
@@ -189,7 +189,7 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
       {show.kind==='message' && show.amount && previews[0] && <ChatImage file={previews[0]} label="UPI"/>}
     </div>
   </div>
-  {outdated&&!stale&&<div className="bn-meta">{title('Purani parchi','Earlier slip')}</div>}
+  {outdated&&!stale&&<div className="bn-meta">{title('पुरानी पर्ची','Earlier slip')}</div>}
   {canSend&&previews.length<=1&&<button className="ba-fwd" disabled={waitingForArt||!!(posterCard||details)&&!previews.length} onClick={()=>void share()}><Share2 size={20}/>{forward}</button>}
   {time&&<div className="bn-meta">{time}</div>}</>;
   return flat?content:<div className="bn-row"><div className="bn-bubble bn-bubble--in bn-bubble--card">{content}</div></div>;

@@ -11,6 +11,20 @@ import type { PosterImageRequest } from '../shared/types.js';
 export type { PosterImageRequest };
 export type PosterImage = { mime: string; data: string };
 
+// The prompt alone would be identical for the same item, and image models can hand back near-identical pictures for
+// identical prompts. Each call picks a different angle and setting and carries a one-off nonce, so asking again makes a new photo.
+const ANGLES = ['three-quarter view from slightly above', 'straight-on eye-level view', 'top-down flat lay', 'low close-up view', 'side view with shallow depth of field'];
+const SETTINGS = ['on a wooden table', 'on a woven cloth', 'on a steel plate', 'on a clay surface', 'on a marble counter', 'beside a window sill'];
+const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+export const variation = () => `Composition: ${pick(ANGLES)}, ${pick(SETTINGS)}. Variation ${Math.random().toString(36).slice(2, 8)}.`;
+
+/** Status and the first part of the error body, for the server log. */
+async function failure(service: string, res: Response): Promise<void> {
+  let detail = '';
+  try { detail = (await res.text()).replace(/\s+/g, ' ').slice(0, 300); } catch { detail = ''; }
+  console.error(`[saathi] poster image FAILED via ${service} (model ${MODEL()}): HTTP ${res.status}${res.status === 429 ? ' quota or rate limit' : ''} ${detail}`);
+}
+
 function prompt(req: PosterImageRequest): string {
   const subject = `"${req.item}"${req.work ? ` (a home business in India: ${req.work})` : ''}`;
   const look =
@@ -18,7 +32,7 @@ function prompt(req: PosterImageRequest): string {
       req.style === 'studio' ? 'Premium product photograph, soft studio side light, charcoal backdrop, ' :
       'Square-on product photograph, natural daylight from a window, clean warm off-white backdrop, ') +
     'soft real shadow, appetising and honest, no text, no labels, no logos, no hands, no props that are not part of the product. ' +
-    'Portrait framing with the product filling most of the frame.';
+    'Portrait framing with the product filling most of the frame. ' + variation();
   return req.photo
     ? `This is a phone photo of ${subject}. Keep the exact same product, its real colours, shape and container. ` +
         `Remove the cluttered background and relight it as a clean product photo. ${look}`
@@ -35,12 +49,13 @@ async function viaOpenRouter(key: string, req: PosterImageRequest): Promise<Post
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
-    console.warn(`poster image (openrouter): ${res.status}`);
+    await failure('openrouter', res);
     return null;
   }
   const body = (await res.json()) as { choices?: { message?: { images?: { image_url?: { url?: string } }[] } }[] };
   const url = body.choices?.[0]?.message?.images?.[0]?.image_url?.url ?? '';
   const m = /^data:([^;]+);base64,(.+)$/s.exec(url);
+  if (!m) console.error(`[saathi] poster image FAILED via openrouter (model ${MODEL()}): reply had no image`);
   return m ? { mime: m[1], data: m[2] } : null;
 }
 
@@ -54,7 +69,7 @@ async function viaGemini(key: string, req: PosterImageRequest): Promise<PosterIm
     signal: AbortSignal.timeout(50_000),
   });
   if (!res.ok) {
-    console.warn(`poster image (gemini): ${res.status}`);
+    await failure('gemini', res);
     return null;
   }
   const body = (await res.json()) as {
@@ -63,23 +78,59 @@ async function viaGemini(key: string, req: PosterImageRequest): Promise<PosterIm
   for (const part of body.candidates?.[0]?.content?.parts ?? []) {
     if (part.inlineData?.data) return { mime: part.inlineData.mimeType, data: part.inlineData.data };
   }
+  console.error(`[saathi] poster image FAILED via gemini (model ${MODEL()}): reply had no image`);
   return null;
 }
 
 /** Returns the image, or null when there is no key, the model declines, or the call fails. Never throws. */
-export async function posterImage(req: PosterImageRequest): Promise<PosterImage | null> {
+async function generate(req: PosterImageRequest): Promise<PosterImage | null> {
   if (!req.item?.trim()) return null;
   const openrouter = process.env.OPENROUTER_API_KEY?.trim();
   const gemini = process.env.GEMINI_API_KEY?.trim();
   try {
     if (openrouter) {
-      const result = await viaOpenRouter(openrouter, req).catch(()=>null);
+      const result = await viaOpenRouter(openrouter, req).catch((err) => {
+        console.error(`[saathi] poster image FAILED via openrouter: ${err instanceof Error ? err.message : 'network error'}`);
+        return null;
+      });
       if (result || !gemini || req.photo) return result;
     }
     if (gemini) return await viaGemini(gemini, req);
     return null;
   } catch (err) {
-    console.warn(`poster image: unavailable`);
+    console.error(`[saathi] poster image FAILED via gemini: ${err instanceof Error ? err.message : 'network error'}`);
     return null;
   }
+}
+
+// Stage runs (SAATHI_STAGE=1, a local server with a disk) keep the last real picture made for each item.
+// If a later call fails or is slow, that earlier real picture is served instead of an empty poster.
+// The live server has no disk and never uses this.
+const STAGE_DIR = '.stage-cache/posters';
+const SLOW_MS = 25_000;
+
+async function stageFile(req: PosterImageRequest): Promise<string> {
+  const { createHash } = await import('node:crypto');
+  const key = createHash('sha1').update([req.item.trim(), req.style ?? '', req.photo ? 'photo' : ''].join('|')).digest('hex').slice(0, 16);
+  return `${STAGE_DIR}/${key}.json`;
+}
+
+/** Returns the image, or null when there is no key, the model declines, or the call fails. Never throws. */
+export async function posterImage(req: PosterImageRequest): Promise<PosterImage | null> {
+  if (process.env.SAATHI_STAGE !== '1' || req.photo) return generate(req);
+  const started = Date.now();
+  const fs = await import('node:fs/promises');
+  const file = await stageFile(req).catch(() => '');
+  const fresh = await Promise.race([generate(req), new Promise<null>(r => setTimeout(() => r(null), SLOW_MS))]);
+  if (fresh && file) {
+    await fs.mkdir(STAGE_DIR, { recursive: true }).then(() => fs.writeFile(file, JSON.stringify(fresh))).catch(() => {});
+    return fresh;
+  }
+  const kept = file ? await fs.readFile(file, 'utf8').then(t => JSON.parse(t) as PosterImage).catch(() => null) : null;
+  if (kept) {
+    console.warn(`[saathi] poster image: served the last real picture for "${req.item}"`);
+    const wait = 5000 - (Date.now() - started);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  }
+  return kept ?? fresh;
 }
