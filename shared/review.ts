@@ -1,6 +1,7 @@
 import { formatDay, formatTime } from './dates.js';
 import { PERSONAL, BUSINESS, fill, methodLabel, REVIEW, STRINGS } from './strings.js';
 import type { Lang, State } from './types.js';
+import { baseLang } from './types.js';
 
 export function decision(text: string) {
   const word = text.trim().toLowerCase().replace(/[.!।,]+$/u, '').trim();
@@ -20,7 +21,7 @@ export function readback(before: State, after: State, lang: Lang): string {
   const b = BUSINESS[lang];
   for (const plan of after.plans ?? []) {
     if (canonical(plan) === canonical(before.plans?.find(p => p.id === plan.id))) continue;
-    const days = plan.days.map(d => new Intl.DateTimeFormat(lang, { weekday:'short',timeZone:'UTC' }).format(new Date(Date.UTC(2026,0,4+d))));
+    const days = plan.days.map(d => new Intl.DateTimeFormat(baseLang(lang), { weekday:'short',timeZone:'UTC' }).format(new Date(Date.UTC(2026,0,4+d))));
     rows.push([plan.customer, plan.item, b.repeat + ' ₹' + plan.fee, formatDay(plan.start,lang), days.join(' '), plan.time,
       plan.time && fill(s.hours,{n:plan.hours ?? 1}), ...plan.pauses.map(p => b.pause+' '+p.from+' '+b.until+' '+p.until), plan.end && s.status.cancelled+' '+plan.end].filter(Boolean).join(', '));
   }

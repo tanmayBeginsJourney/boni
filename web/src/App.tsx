@@ -1,7 +1,7 @@
 import {Fragment,useEffect,useMemo,useRef,useState,type ChangeEvent,type KeyboardEvent as ReactKeyboardEvent,type MouseEvent} from 'react';
 import {Phone,PhoneOff,Search,Camera,Keyboard,Mic,MicOff,Volume2,VolumeX,ArrowLeft,ChevronDown,X,CheckCheck,Send,Undo2} from 'lucide-react';
 import {Bars,Note,PlayNote,Avatar,Timer,Live} from './Notes';
-import {assistant,display,when} from './boni';
+import {assistant,display,when,hx} from './boni';
 import {MessageCard,ChatImage} from './MessageCard';
 import {postTurn} from './api';
 import {playback} from './voice';
@@ -69,7 +69,7 @@ export function App() {
   const composeDraft=useRef('');
   const [via,setVia]=useState<Via>('typed');
   const latestClip=useRef<Blob|undefined>(undefined);
-  const hi=st.lang==='hi', name=assistant(profile,st.contact);
+  const hi=st.lang==='hl', name=assistant(profile,st.contact);
   const t=(v:string)=>display(v,st.lang,name);
   const now=()=>new Date().toTimeString().slice(0,5);
   const [opened]=useState(now);
@@ -93,15 +93,15 @@ export function App() {
         if(matches.length===1&&/baa?ki|balance|owe|due/i.test(normalized)){
           const order=matches[0];
           card={kind:'order',order,balance:balanceOf(order)};
-        }else if(/^(Is mahine kitna aaya|How much came in this month)\?$/i.test(question)){
+        }else if(/^(Is mahine kitna aaya|इस महीने कितना आया|How much came in this month)\?$/i.test(question)){
           card=ledgerCard(st.data,st.today);
         }
       }
       if(wrote){
-        answer=hi?'Kuch badalna ho toh chat mein boliye.':'To make changes, ask in chat.';
+        answer=hx(st.lang,'Kuch badalna ho toh chat mein boliye.','To make changes, ask in chat.');
         card=undefined;
       }
-    }catch{answer=hi?'Ek baar phir poochhiye.':'Please ask again.';card=undefined}
+    }catch{answer=hx(st.lang,'Ek baar phir poochhiye.','Please ask again.');card=undefined}
     if(sequence.current!==token)return;
     setAsking(false);setResult({...base,answer,card});
     if(st.speaker&&!document.hidden)replay(answer,'query-answer');
@@ -437,7 +437,7 @@ export function App() {
   }, [st.busy]);
 
   useEffect(() => {
-    document.documentElement.lang = st.lang==='hi'?'hi-Latn':st.lang;
+    document.documentElement.lang = st.lang==='hl'?'hi-Latn':st.lang;
   }, [st.lang]);
 
   useEffect(() => {
@@ -551,11 +551,11 @@ export function App() {
     {st.note==='noSpeech'&&misses.current>=2&&!choices.length&&(['today','new_order','who_owes'] as const).map(k=><button className="bn-quick__btn" key={k} onClick={()=>sendChip(chip(k,st.lang).label)}>{t(chip(k,st.lang).label)}</button>)}
     {st.undoState&&!st.reviewing&&!query&&<button className="bn-quick__btn" onClick={undoLast}><Undo2 size={16}/> {hi?'Galat':t(s.undo)}</button>}
   </div>;
-  const input=<textarea tabIndex={!keyboard&&!query&&!text?-1:0} ref={field} rows={1} className="field field--open" placeholder={query?(hi?'Kuch bhi poochho':'Ask anything'):hi?'Bolo':'Message'} value={text} aria-label={query?'Search':'Message'} onChange={onInput} onKeyDown={onFieldKey}/>;
-  const rec=<div className="bn-input bn-input--rec"><span className="bn-recdot"/><span className="bn-rectime"><Timer start={recordingStarted.current}/></span><Bars live={level} count={12}/><span className="bn-rechint">{transcribing?<Live/>:hi?'Dobara dabao, bhej do':'Tap again to send'}</span></div>;
+  const input=<textarea tabIndex={!keyboard&&!query&&!text?-1:0} ref={field} rows={1} className="field field--open" placeholder={query?hx(st.lang,'Kuch bhi poochho','Ask anything'):hx(st.lang,'Bolo','Message')} value={text} aria-label={query?'Search':'Message'} onChange={onInput} onKeyDown={onFieldKey}/>;
+  const rec=<div className="bn-input bn-input--rec"><span className="bn-recdot"/><span className="bn-rectime"><Timer start={recordingStarted.current}/></span><Bars live={level} count={12}/><span className="bn-rechint">{transcribing?<Live/>:hx(st.lang,'Dobara dabao, bhej do','Tap again to send')}</span></div>;
   if(panel)return <History st={st} ctx={ctx} onClose={closePanel} search={openSearch}/>;
   if(query){
-    const examples=hi?['Kal kya kaam hai?','Is mahine kitna aaya?',st.data.items[0]?t(st.data.items[0].name)+' ka rate?':'Kiska baaki hai?']:['What’s on tomorrow?','How much came in this month?','Who owes me?'];
+    const examples=hi?['Kal kya kaam hai?','Is mahine kitna aaya?',st.data.items[0]?t(st.data.items[0].name)+' ka rate?':'Kiska baaki hai?']:st.lang==='hi'?['कल क्या काम है?','इस महीने कितना आया?',st.data.items[0]?st.data.items[0].name+' का मूल्य?':'किसका बकाया है?']:['What’s on tomorrow?','How much came in this month?','Who owes me?'];
     return <div className="bn-root shell">
       <header className="bn-header query-head">
         <button className="bn-iconbtn" onClick={back} aria-label="Back"><ArrowLeft/></button>
@@ -563,7 +563,7 @@ export function App() {
         <button className={'bn-mic'+(listening?' bn-mic--rec':'')} disabled={busy} aria-label="Ask" onClick={()=>text.trim()&&!listening?submit(text,'typed'):toggle()}>{text.trim()&&!listening?<Send/>:<Mic/>}</button>
       </header>
       <div className="bn-wall query-wall"><div className="bn-thread">
-        {result&&<div className="ba-sheet"><div className="ba-cap">{hi?'Aapne poochha':'Your question'}</div>
+        {result&&<div className="ba-sheet"><div className="ba-cap">{hx(st.lang,'Aapne poochha','Your question')}</div>
           <Note strip out text={t(result.question)} time={result.time} duration={result.duration} clip={result.clip} id="query-user"/>
           <p className="bn-text">{t(result.question)}</p><div className="ba-rule"/>
           <div className="answer"><Avatar small/>{asking?<Live/>:<><strong className="bn-text">{t(result.answer)}</strong><PlayNote text={t(result.answer)} id="query-answer"/></>}</div>

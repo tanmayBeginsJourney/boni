@@ -5,8 +5,8 @@ import { setContact, replay, useStore } from './store';
 
 export function Contact() {
   const st=useStore();
-  const p=PERSONAL[st.lang==='hi'?'en':st.lang];
-  const label=st.lang==='hi'?'Assistant ka naam':BUSINESS[st.lang].assistant;
+  const p=PERSONAL[st.lang==='hl'?'en':st.lang];
+  const label=st.lang==='hl'?'Assistant ka naam':BUSINESS[st.lang].assistant;
   const contact=st.data.profile ?? st.contact;
   return <div className="set-row set-row--stack">
     <span className="langs">{(['female','male'] as const).map(voice=>

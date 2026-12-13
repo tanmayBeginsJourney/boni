@@ -2,6 +2,7 @@
 // app's language, so an English or Tamil screen never shows Hindi shop data; amounts are identical.
 import type { Lang, State } from './types.js';
 import { addDays, resolveDay } from './dates.js';
+import { DEFAULT_LANG, withHl } from './types.js';
 
 export function itemId(name: string): string {
   return name.trim().toLocaleLowerCase().replace(/\s+/g, '-');
@@ -24,7 +25,7 @@ type RitaWords = {
 };
 
 // शर्मा आंटी / Sharma aunty is deliberately not a seeded customer: the demo script adds her order by voice.
-const SUNITA: Record<Lang, SunitaWords> = {
+const SUNITA: Record<Lang, SunitaWords> = withHl({
   hi: { name: 'सुनीता', town: 'करनाल', item: 'आम का अचार', unit: 'जार', lines: ['आम', 'तेल', 'मसाला', 'जार'], customers: ['मीना', 'गुप्ता जी', 'वर्मा जी'] },
   en: { name: 'Sunita', town: 'Karnal', item: 'Mango pickle', unit: 'jar', lines: ['Mango', 'Oil', 'Spices', 'Jars'], customers: ['Meena', 'Gupta ji', 'Verma ji'] },
   mr: { name: 'सुनीता', town: 'करनाल', item: 'कैरीचं लोणचं', unit: 'जार', lines: ['कैरी', 'तेल', 'मसाला', 'जार'], customers: ['मीना', 'गुप्ता जी', 'वर्मा जी'] },
@@ -32,9 +33,9 @@ const SUNITA: Record<Lang, SunitaWords> = {
   pa: { name: 'ਸੁਨੀਤਾ', town: 'ਕਰਨਾਲ', item: 'ਅੰਬ ਦਾ ਅਚਾਰ', unit: 'ਜਾਰ', lines: ['ਅੰਬ', 'ਤੇਲ', 'ਮਸਾਲਾ', 'ਜਾਰ'], customers: ['ਮੀਨਾ', 'ਗੁਪਤਾ ਜੀ', 'ਵਰਮਾ ਜੀ'] },
   ta: { name: 'சுனிதா', town: 'கர்னால்', item: 'மாங்காய் ஊறுகாய்', unit: 'ஜார்', lines: ['மாங்காய்', 'எண்ணெய்', 'மசாலா', 'ஜார்'], customers: ['மீனா', 'குப்தா ஜி', 'வர்மா ஜி'] },
   te: { name: 'సునీత', town: 'కర్నాల్', item: 'మామిడి ఊరగాయ', unit: 'జార్', lines: ['మామిడి', 'నూనె', 'మసాలా', 'జార్లు'], customers: ['మీనా', 'గుప్తా గారు', 'వర్మా గారు'] },
-};
+});
 
-const RITA: Record<Lang, RitaWords> = {
+const RITA: Record<Lang, RitaWords> = withHl({
   hi: { name: 'रीता', town: 'पानीपत', work: 'मेहंदी और पार्लर', items: ['थ्रेडिंग', 'आइब्रो', 'फेशियल', 'दुल्हन मेहंदी'], customer: 'कविता' },
   en: { name: 'Rita', town: 'Panipat', work: 'Mehndi and parlour', items: ['Threading', 'Eyebrows', 'Facial', 'Bridal mehndi'], customer: 'Kavita' },
   mr: { name: 'रीता', town: 'पानिपत', work: 'मेहंदी आणि पार्लर', items: ['थ्रेडिंग', 'आयब्रो', 'फेशियल', 'नवरीची मेहंदी'], customer: 'कविता' },
@@ -42,10 +43,10 @@ const RITA: Record<Lang, RitaWords> = {
   pa: { name: 'ਰੀਤਾ', town: 'ਪਾਣੀਪਤ', work: 'ਮਹਿੰਦੀ ਅਤੇ ਪਾਰਲਰ', items: ['ਥ੍ਰੈਡਿੰਗ', 'ਆਈਬ੍ਰੋ', 'ਫੇਸ਼ੀਅਲ', 'ਦੁਲਹਨ ਮਹਿੰਦੀ'], customer: 'ਕਵਿਤਾ' },
   ta: { name: 'ரீட்டா', town: 'பானிபட்', work: 'மெஹந்தி மற்றும் பார்லர்', items: ['த்ரெடிங்', 'புருவம்', 'ஃபேஷியல்', 'மணப்பெண் மெஹந்தி'], customer: 'கவிதா' },
   te: { name: 'రీటా', town: 'పానిపట్', work: 'మెహందీ మరియు పార్లర్', items: ['థ్రెడింగ్', 'ఐబ్రోస్', 'ఫేషియల్', 'పెళ్లికూతురు మెహందీ'], customer: 'కవిత' },
-};
+});
 
 /** A filled demo shop. `lang` picks the script of its names, items and units; Hindi when omitted. */
-export function seedShop(which: 'sunita' | 'rita', today: string, lang: Lang = 'hi'): State {
+export function seedShop(which: 'sunita' | 'rita', today: string, lang: Lang = DEFAULT_LANG): State {
   if (which === 'rita') {
     const w = RITA[lang] ?? RITA.hi;
     const friday = resolveDay('fri', today) ?? addDays(today, 3);

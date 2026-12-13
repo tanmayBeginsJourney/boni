@@ -52,10 +52,10 @@ export function Pin({unlock}:{unlock?:()=>void}) {
     finally {setValue('');setAgain('');setBusy(false)}
   };
   return <form className="set-row set-row--stack" onSubmit={e=>{e.preventDefault();void submit()}}>
-    <label>{lang==='hi'?'Screen lock · 6 digit PIN':o.lock}<input type="password" inputMode="numeric" autoComplete="off" minLength={6} maxLength={6} required pattern="[0-9]{6}" value={value} onChange={e=>setValue(e.target.value)}/></label>
-    {!shield && !unlock && <label>{lang==='hi'?'PIN dobara daalein':o.again}<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} required value={again} onChange={e=>setAgain(e.target.value)}/></label>}
-    <button className="pill" type="submit" disabled={busy}>{lang==='hi'?(shield?'Kholein':'Theek hai'):shield?o.unlock:BUSINESS[lang].ok}</button>
-    {error && <span role="alert">{lang==='hi'?'PIN check karein':o.wrong}</span>}
+    <label>{lang==='hl'?'Screen lock · 6 digit PIN':o.lock}<input type="password" inputMode="numeric" autoComplete="off" minLength={6} maxLength={6} required pattern="[0-9]{6}" value={value} onChange={e=>setValue(e.target.value)}/></label>
+    {!shield && !unlock && <label>{lang==='hl'?'PIN dobara daalein':o.again}<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} required value={again} onChange={e=>setAgain(e.target.value)}/></label>}
+    <button className="pill" type="submit" disabled={busy}>{lang==='hl'?(shield?'Kholein':'Theek hai'):shield?o.unlock:BUSINESS[lang].ok}</button>
+    {error && <span role="alert">{lang==='hl'?'PIN check karein':o.wrong}</span>}
   </form>;
 }
 

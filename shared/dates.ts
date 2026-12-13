@@ -1,6 +1,7 @@
 // All date maths runs on 'YYYY-MM-DD' strings in UTC, so the browser's and the
 // server's timezones cannot disagree.
 import type { Lang } from './types.js';
+import { baseLang } from './types.js';
 
 const DAY_MS = 86400000;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,10 +51,10 @@ export function resolveDay(day: string, today: string): string | null {
   return addDays(today, ahead);
 }
 
-const locale = (lang: Lang) => `${lang}-IN-u-nu-latn`;
+const locale = (lang: Lang) => `${baseLang(lang)}-IN-u-nu-latn`;
 
-const TODAY: Record<Lang, string> = { hi: 'आज', en: 'Today', mr: 'आज', gu: 'આજે', pa: 'ਅੱਜ', ta: 'இன்று', te: 'ఈ రోజు' };
-const TOMORROW: Record<Lang, string> = { hi: 'कल', en: 'Tomorrow', mr: 'उद्या', gu: 'આવતી કાલે', pa: 'ਭਲਕੇ', ta: 'நாளை', te: 'రేపు' };
+const TODAY: Record<Lang, string> = { hl: 'Aaj', hi: 'आज', en: 'Today', mr: 'आज', gu: 'આજે', pa: 'ਅੱਜ', ta: 'இன்று', te: 'ఈ రోజు' };
+const TOMORROW: Record<Lang, string> = { hl: 'Kal', hi: 'कल', en: 'Tomorrow', mr: 'उद्या', gu: 'આવતી કાલે', pa: 'ਭਲਕੇ', ta: 'நாளை', te: 'రేపు' };
 
 /** "शनिवार, 5 दिसंबर" in the given language; "आज" / "कल" style words when `today` is passed and applies. */
 export function formatDay(iso: string, lang: Lang, today?: string): string {

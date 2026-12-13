@@ -7,7 +7,7 @@ import {shareText,posterCaption,type Ctx} from './cards';
 import {ACTIVITY,BUSINESS,methodLabel} from '../../shared/strings.js';
 import type {CardOf,Card,Profile} from '../../shared/types.js';
 import {balanceOf} from '../../shared/select.js';
-import {assistant,cash,display,person,when,hour} from './boni';
+import {assistant,cash,display,person,when,hour,hx} from './boni';
 import {Fee} from './Fee';
 
 const NO_PROFILE:Profile={name:'',town:'',work:'',kind:'goods'};
@@ -101,8 +101,8 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
   };
 
 
-  const hi=lang==='hi', b=BUSINESS[lang];
-  const title=(h:string,e:string)=>hi?h:e;
+  const b=BUSINESS[lang];
+  const title=(h:string,e:string)=>hx(lang,h,e);
   const due=title('baaki','due'),paid=title('mil gaya','paid');
   const chip=(isDue:boolean)=><span className={'bn-chip bn-chip--'+(isDue?'due':'paid')}>{isDue?due:paid}</span>;
   const rows:ReactNode[]=[];
@@ -124,8 +124,8 @@ export function MessageCard({show,ctx,time,flat=false,stale=false}:{show:Show;ct
       if(o.customerFields) rows.push(<Grid key="fields" fields={o.customerFields.map(f=>({label:say(f.label),value:say(f.value)}))}/>);
       if(o.qty!==1)row(title('Kitne','Quantity'),String(o.qty));
       if(o.fulfilled)row(b.progress,String(o.fulfilled));
-      if(o.status!=='cancelled')row(o.estimate?b.estimate:'Total',cash(o.total));
-      if(o.paid)row(o.advanceKept?b.kept:o.status==='delivered'?paid:'Advance',cash(o.paid),false);
+      if(o.status!=='cancelled')row(o.estimate?b.estimate:title('Total','Total'),cash(o.total));
+      if(o.paid)row(o.advanceKept?b.kept:o.status==='delivered'?paid:title('Advance','Advance'),cash(o.paid),false);
       if(o.refundDue)sum(b.refund,o.refundDue);
       else if(!o.estimate&&o.status!=='cancelled')sum(due,show.balance,show.balance>0);
       note=o.note??''; break;

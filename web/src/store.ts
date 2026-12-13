@@ -1,7 +1,7 @@
 // One small store for the whole app: her shop, what Saathi last said, the card on screen, and what the app is doing.
 import {assistant,display} from './boni';
 import { useSyncExternalStore } from 'react';
-import { EMPTY_STATE, LANGS } from '../../shared/types.js';
+import { DEFAULT_LANG, EMPTY_STATE, LANGS } from '../../shared/types.js';
 import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, State, ToolName, TurnRequest } from '../../shared/types.js';
 import { seedShop } from '../../shared/seed.js';
 import { line, fallbackLine } from '../../shared/lines.js';
@@ -63,7 +63,9 @@ export type Store = {
 };
 
 const STATE_KEY = 'saathi_state';
-const LANG_KEY = 'saathi_lang';
+// A new key: the old one held 'hi' for what was really Hinglish, now its own choice ('hl').
+const LANG_KEY = 'saathi_language';
+const OLD_LANG_KEY = 'saathi_lang';
 const SPEAKER_KEY = 'saathi_speaker';
 const THEME_KEY = 'saathi_theme';
 const SEEN_KEY = 'saathi_seen';
@@ -103,7 +105,9 @@ function loadState(): { data: State; activity: Activity[]; undoState?: State } {
 
 function loadLang(): Lang {
   const saved = read(LANG_KEY) as Lang | null;
-  return saved && LANGS.includes(saved) ? saved : 'hi';
+  if (saved && LANGS.includes(saved)) return saved;
+  const old = read(OLD_LANG_KEY) as Lang | null;
+  return old && old !== 'hi' && LANGS.includes(old) ? old : DEFAULT_LANG;
 }
 
 function loadSeen(): Record<string, string> {
@@ -724,7 +728,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
     const created=result.state.orders.filter(o=>!req.state.orders.some(prev=>prev.id===o.id));
     if(created.length===1 && /make\s*up|मेकअप/i.test(text) && !/meh[ae]?ndi|henna|मेहं?दी/i.test(text)
       && /meh[ae]?ndi|henna|मेहं?दी/i.test(created[0].item) && !/make\s*up|मेकअप/i.test(created[0].item)){
-      const explain=lang==='hi'?'Aapne makeup bola tha. Mehndi save nahi ki. Makeup ka daam aur waqt phir se boliye.':'You said makeup. I didn’t save the mehndi booking. Please repeat the makeup price and time.';
+      const explain=lang==='hl'?'Aapne makeup bola tha. Mehndi save nahi ki. Makeup ka daam aur waqt phir se boliye.':lang==='hi'?'आपने श्रृंगार कहा था। मेहंदी नहीं लिखी। श्रृंगार का दाम और समय फिर से बोलिए।':'You said makeup. I didn’t save the mehndi booking. Please repeat the makeup price and time.';
       remember(text,explain,attachment?.blob);
       set({pending:attachment});
       reply(explain);

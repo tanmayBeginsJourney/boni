@@ -1,6 +1,6 @@
 import {useState,useEffect,type CSSProperties} from 'react';
 import {CheckCheck,Pause,Play} from 'lucide-react';
-import {clock} from './boni';
+import {clock,hx} from './boni';
 import {quiet,replay,useStore} from './store';
 import {playback} from './voice';
 
@@ -25,7 +25,7 @@ export function Bars({live,big=false,progress=0,count=32}:{live?:()=>number;big?
 }
 export function PlayNote({text,id,clip}:{text:string;id:string;clip?:Blob}){
   const st=useStore(), active=st.speaking&&st.playing===id;
-  return <button type="button" className="bn-play" aria-label={active?'Pause':st.lang==='hi'?'Suno':'Play'} onClick={()=>active?quiet():replay(text,id,clip)}>{active?<Pause size={16} fill="currentColor"/>:<Play size={16} fill="currentColor"/>}</button>
+  return <button type="button" className="bn-play" aria-label={active?'Pause':hx(st.lang,'Suno','Play')} onClick={()=>active?quiet():replay(text,id,clip)}>{active?<Pause size={16} fill="currentColor"/>:<Play size={16} fill="currentColor"/>}</button>
 }
 export function Note({text,id,time,out=false,duration,clip,strip=false,source}:{text:string;id:string;time?:string;out?:boolean;duration?:number;clip?:Blob;strip?:boolean;source?:string}){
   const st=useStore(),active=st.speaking&&(st.playing===id||!out&&source===st.playing);

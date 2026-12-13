@@ -2,8 +2,8 @@
 // `speakResponse` sends them to ElevenLabs and streams the MP3 back. No key, no voice: the
 // caller gets 204 and the browser falls back to its own speech.
 import type { Lang } from '../shared/types.js';
-import { LANGS } from '../shared/types.js';
-import { replyLanguage } from './agent.js';
+import { LANGS, DEFAULT_LANG, baseLang, type BaseLang } from '../shared/types.js';
+import { wordsLanguage } from './agent.js';
 import { asciiDigits } from './brain.js';
 
 /** Muskaan: a calm, warm, middle-aged Hindi voice from the ElevenLabs library. */
@@ -12,7 +12,7 @@ export const DEFAULT_VOICE_ID = 'xoV6iGVuOGYHLWjXhVC7';
 export const DEFAULT_VOICE_MODEL = 'eleven_v4_turbo';
 
 type Words = { rupees: string; rupee: string; times: string; percent: string; and: string };
-const WORDS: Record<Lang | 'roman', Words> = {
+const WORDS: Record<BaseLang | 'roman', Words> = {
   hi: { rupees: 'रुपये', rupee: 'रुपया', times: 'गुणा', percent: 'प्रतिशत', and: 'और' },
   en: { rupees: 'rupees', rupee: 'rupee', times: 'times', percent: 'percent', and: 'and' },
   mr: { rupees: 'रुपये', rupee: 'रुपया', times: 'गुणिले', percent: 'टक्के', and: 'आणि' },
@@ -30,8 +30,8 @@ const INDIC = /[ऀ-ॿ઀-૿਀-੿஀-௿ఀ-౿]/g;
 function wordsFor(text: string, lang: Lang): Words {
   const latin = (text.match(/[a-z]/gi) ?? []).length;
   const indic = (text.match(INDIC) ?? []).length;
-  if (latin <= indic) return WORDS[lang === 'en' ? 'hi' : lang];
-  return replyLanguage(text, lang).label === 'English' ? WORDS.en : WORDS.roman;
+  if (latin <= indic) return WORDS[lang === 'en' ? 'hi' : baseLang(lang)];
+  return wordsLanguage(text, baseLang(lang)).label === 'English' ? WORDS.en : WORDS.roman;
 }
 
 /**
@@ -39,7 +39,7 @@ function wordsFor(text: string, lang: Lang): Words {
  * "×" becomes the spoken word, and markdown, symbols, emoji and stray punctuation that a
  * text-to-speech engine would read out literally are removed.
  */
-export function speakable(text: string, lang: Lang = 'hi'): string {
+export function speakable(text: string, lang: Lang = DEFAULT_LANG): string {
   const w = wordsFor(text, lang);
   const money = (n: string) => `${n} ${Number(n) === 1 ? w.rupee : w.rupees}`;
   let t = asciiDigits(String(text ?? '')).normalize('NFC');
@@ -104,7 +104,7 @@ export function parseSpeakRequest(raw: unknown): SpeakRequest | null {
   if (!raw || typeof raw !== 'object') return null;
   const { text, lang, voice } = raw as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) return null;
-  return { ...(voice === "male" ? {voice} as const : {}), text, lang: LANGS.includes(lang as Lang) ? (lang as Lang) : 'hi' };
+  return { ...(voice === "male" ? {voice} as const : {}), text, lang: LANGS.includes(lang as Lang) ? (lang as Lang) : DEFAULT_LANG };
 }
 
 export function hasVoiceKey(): boolean {
@@ -122,7 +122,7 @@ async function elevenLabs(spoken: string, lang: Lang, voice: string, model: stri
     return await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}/stream?output_format=mp3_44100_128`, {
       method: 'POST',
       headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY!.trim(), 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: JSON.stringify({ text: spoken, model_id: model, ...(withLanguage ? { language_code: lang } : {}) }),
+      body: JSON.stringify({ text: spoken, model_id: model, ...(withLanguage ? { language_code: baseLang(lang) } : {}) }),
       signal: ctl.signal,
     });
   } finally {

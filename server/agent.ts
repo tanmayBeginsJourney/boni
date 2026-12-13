@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import type { Card, Chip, State, ToolName, TurnEvent, TurnRequest } from '../shared/types.js';
 import { BUSINESS, STRINGS } from '../shared/strings.js';
-import { LANGS } from '../shared/types.js';
+import { DEFAULT_LANG, LANGS } from '../shared/types.js';
 import { formatDay, formatTime, isIsoDay, weekdayKey } from '../shared/dates.js';
 import { balanceOf, insights, isCosted, monthTotals } from '../shared/select.js';
 import { profitAt } from '../shared/pricing.js';
@@ -118,7 +118,7 @@ export const turnRequestSchema = z.object({
   state: stateSchema,
   undoState: stateSchema.nullish().transform((s) => s ?? undefined),
   photo: photoSchema.nullish().transform(p => p ?? undefined),
-  lang: z.enum(LANGS as [string, ...string[]]).catch('hi') as unknown as z.ZodType<TurnRequest['lang']>,
+  lang: z.enum(LANGS as [string, ...string[]]).catch(DEFAULT_LANG) as unknown as z.ZodType<TurnRequest['lang']>,
   today: z.string().refine(isIsoDay),
   now: z
     .string()
@@ -234,8 +234,14 @@ const SCRIPTS: [Script, RegExp][] = [
   ['telu', /[ఀ-౿]/g],
   ['latin', /[a-z]/gi],
 ];
+// Her two Hindi choices. Hinglish is the default; Hindi means shuddh Hindi, and the pill decides, not the script of her words.
+export const HINGLISH =
+  'Hinglish: everyday spoken Hindi typed in Latin letters, with the English words people really use at home (order, advance, booking, payment, rate card), like "Ek jar ki laagat ₹30 hai, daam ₹40 rakhiye." Latin letters only. Never Devanagari, and never plain English, even when her words came in Devanagari or in English.';
+export const SHUDDH_HINDI =
+  'Shuddh Hindi in Devanagari script only. No English words and no Latin letters except saved names and ₹ amounts, even when her words came in Latin letters or in English: say आदेश or काम not ऑर्डर, अग्रिम not एडवांस, शेष or बकाया not बैलेंस, भुगतान not पेमेंट, ग्राहक not कस्टमर, मूल्य सूची not रेट कार्ड, लाभ not प्रॉफ़िट, विज्ञापन not पोस्टर, समय तय not बुकिंग, धन्यवाद not थैंक्यू. Keep it warm and spoken, never office language. This overrides any Hindi example words given earlier.';
 const LANG_NAME: Record<TurnRequest['lang'], string> = {
-  hi: 'Hindi, in Devanagari script',
+  hl: HINGLISH,
+  hi: SHUDDH_HINDI,
   en: 'English',
   mr: 'Marathi, in Devanagari script',
   gu: 'Gujarati, in Gujarati script',
@@ -243,7 +249,7 @@ const LANG_NAME: Record<TurnRequest['lang'], string> = {
   ta: 'Tamil, in Tamil script',
   te: 'Telugu, in Telugu script',
 };
-const LANG_SCRIPT: Record<TurnRequest['lang'], Script> = { hi: 'deva', en: 'latin', mr: 'deva', gu: 'gujr', pa: 'guru', ta: 'taml', te: 'telu' };
+const LANG_SCRIPT: Record<TurnRequest['lang'], Script> = { hl: 'latin', hi: 'deva', en: 'latin', mr: 'deva', gu: 'gujr', pa: 'guru', ta: 'taml', te: 'telu' };
 const ROMAN_NAME: Partial<Record<TurnRequest['lang'], string>> = { mr: 'Marathi', gu: 'Gujarati', pa: 'Punjabi' };
 
 function scriptCounts(text: string): { best: Script | null; counts: Record<Script, number>; total: number } {
@@ -264,8 +270,20 @@ export function wrongScript(text: string, script: Script): boolean {
   return total >= 4 && counts[script] < total / 2;
 }
 
-/** The language and script to reply in, from her latest words alone; the pill only breaks ties. */
+/**
+ * The language and script to reply in. Hinglish and Hindi are fixed by her choice: speech-to-text may
+ * hand back either script for the same words. For the other languages her latest words decide and
+ * the pill only breaks ties.
+ */
 export function replyLanguage(text: string, lang: TurnRequest['lang']): { label: string; script: Script } {
+  const { best } = scriptCounts(text);
+  const otherScript = best === 'gujr' || best === 'guru' || best === 'taml' || best === 'telu';
+  if ((lang === 'hl' || lang === 'hi') && !otherScript) return { label: LANG_NAME[lang], script: LANG_SCRIPT[lang] };
+  return wordsLanguage(text, lang);
+}
+
+/** The language her words themselves are in; `lang` only breaks ties. Hinglish ties go to Hindi in Latin letters. */
+export function wordsLanguage(text: string, lang: TurnRequest['lang']): { label: string; script: Script } {
   const { best } = scriptCounts(text);
   switch (best) {
     case 'gujr':

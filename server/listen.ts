@@ -4,7 +4,7 @@ import type { Lang } from '../shared/types.js';
 
 const STT_URL = 'https://api.elevenlabs.io/v1/speech-to-text';
 const MODEL = () => process.env.ELEVENLABS_STT_MODEL?.trim() || 'scribe_v1';
-const CODE: Record<Lang, string> = { hi: 'hin', en: 'eng', mr: 'mar', gu: 'guj', pa: 'pan', ta: 'tam', te: 'tel' };
+const CODE: Record<Lang, string> = { hl: 'hin', hi: 'hin', en: 'eng', mr: 'mar', gu: 'guj', pa: 'pan', ta: 'tam', te: 'tel' };
 const MAX_BYTES = 4 * 1024 * 1024;
 
 export const hasEars = () => Boolean(process.env.ELEVENLABS_API_KEY?.trim());
@@ -17,8 +17,8 @@ export async function transcribe(audio: Blob, lang: Lang | undefined): Promise<s
   form.append('model_id', MODEL());
   form.append('file', audio, 'speech');
   form.append('tag_audio_events', 'false');
-  // English and Hinglish are left for the model to detect; a chosen Indian language is a strong hint.
-  if (lang && lang !== 'en' && lang !== 'hi') form.append('language_code', CODE[lang]);
+  // English and Hinglish are left for the model to detect; a chosen Indian language, shuddh Hindi included, is a strong hint.
+  if (lang && lang !== 'en' && lang !== 'hl') form.append('language_code', CODE[lang]);
   try {
     const res = await fetch(STT_URL, { method: 'POST', headers: { 'xi-api-key': key }, body: form, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) {

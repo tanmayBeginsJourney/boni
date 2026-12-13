@@ -60,7 +60,7 @@ describe('POST /api/speak', () => {
   });
   it('rejects a request with no text', async () => {
     expect((await post({ lang: 'hi' })).status).toBe(400);
-    expect(parseSpeakRequest({ text: 'hello', lang: 'xx' })).toEqual({ text: 'hello', lang: 'hi' });
+    expect(parseSpeakRequest({ text: 'hello', lang: 'xx' })).toEqual({ text: 'hello', lang: 'hl' });
   });
   it('streams the audio through, sends speakable text, without sharing cached customer audio across clients', async () => {
     process.env.ELEVENLABS_API_KEY = 'test-key';
@@ -127,9 +127,11 @@ describe('a photo with her words, and the poster photo route', () => {
 
 describe('the demo shop in every language', () => {
   const TODAY = '2026-11-30';
-  const SCRIPT: Record<Lang, RegExp> = { hi: /[ऀ-ॿ]/, mr: /[ऀ-ॿ]/, en: /[a-z]/i, gu: /[઀-૿]/, pa: /[਀-੿]/, ta: /[஀-௿]/, te: /[ఀ-౿]/ };
+  // Hinglish keeps Hindi's stored words and shows them in Latin letters on screen.
+  const SCRIPT: Record<Lang, RegExp> = { hl: /[ऀ-ॿ]/, hi: /[ऀ-ॿ]/, mr: /[ऀ-ॿ]/, en: /[a-z]/i, gu: /[઀-૿]/, pa: /[਀-੿]/, ta: /[஀-௿]/, te: /[ఀ-౿]/ };
   const INDIC = /[ऀ-ॿ઀-૿਀-੿஀-௿ఀ-౿]/;
-  it('keeps Hindi as the default', () => {
+  it('defaults to Hinglish, which shares the Hindi shop', () => {
+    expect(seedShop('sunita', TODAY)).toEqual(seedShop('sunita', TODAY, 'hl'));
     expect(seedShop('sunita', TODAY)).toEqual(seedShop('sunita', TODAY, 'hi'));
     expect(seedShop('sunita', TODAY).profile?.name).toBe('सुनीता');
   });
@@ -160,7 +162,7 @@ describe('the demo shop in every language', () => {
 });
 
 describe('fallback lines', () => {
-  const SCRIPT: Record<Lang, RegExp> = { hi: /[ऀ-ॿ]/g, mr: /[ऀ-ॿ]/g, en: /[a-z]/gi, gu: /[઀-૿]/g, pa: /[਀-੿]/g, ta: /[஀-௿]/g, te: /[ఀ-౿]/g };
+  const SCRIPT: Record<Lang, RegExp> = { hl: /[ऀ-ॿ]/g, hi: /[ऀ-ॿ]/g, mr: /[ऀ-ॿ]/g, en: /[a-z]/gi, gu: /[઀-૿]/g, pa: /[਀-੿]/g, ta: /[஀-௿]/g, te: /[ఀ-౿]/g };
   it('exist in all seven languages, each in its own script', () => {
     for (const lang of LANGS) {
       for (const key of ['retry', 'unsure', 'first', 'hello', 'thanks', 'tired', 'ok', 'poster', 'customers_none', 'err_bad_day', 'err_no_undo'] as const) {
