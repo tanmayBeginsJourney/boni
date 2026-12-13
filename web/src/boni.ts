@@ -3,7 +3,7 @@ import { addDays, formatDay, formatTime } from '../../shared/dates.js';
 
 const words: Record<string,string> = {
   'क्या':'kya','करना':'karna','कविता':'Kavita','थ्रेडिंग':'Threading','फेशियल':'Facial','कितना':'kitna','कितने':'kitne','मिला':'mila','आए':'aaye','लेने':'lene','कैसे':'kaise','लूँ':'loon','किसका':'kiska','फ़ोटो':'photo','फोटो':'photo','फ़ेशियल':'Facial','सगाई':'sagaai','बुक':'book','सर्विस':'service','दुकान':'dukaan','आपको':'aapko','कॉल':'call','खाली':'khaali','दिसंबर':'Dec','जनवरी':'Jan','मेरी':'meri','पहले':'pehle','अभी':'abhi','बोलिए':'boliye','सुनाना':'sunana','भाषा':'Bhasha','पढ़कर':'padhkar','गहरा':'gehra','करती':'karti','दूसरी':'doosri','चाहती':'chahti','पिछला':'pichhla','बदलना':'badalna','सुबह':'subah','रात':'raat','शाम':'shaam','दोपहर':'dopahar','बताना':'batana','कुछ':'kuch','नया':'naya','आपने':'aapne','महीने':'mahine','इस':'is','यह':'yeh','हो':'ho','देखें':'dekhein','जोड़ें':'jodein','हुआ':'hua','फिर':'phir','खाता':'khata','दाम':'daam','भाव':'bhaav','या':'ya','और':'aur','कीजिए':'kijiye','चुना':'chuna','होने':'hone','किया':'kiya','गलत':'galat','दिया':'diya','करूँ':'karoon','चाहिये':'chahiye','बहुत':'bahut','थोड़ा':'thoda','वापस':'waapas','बही':'bahi','हफ़्ते':'hafte','हम':'hum','अपना':'apna','अपनी':'apni',
-  'साथी':'Asha','नमस्ते':'Namaste','एंट्री':'entry','लें':'lein','दिलाओ':'dilao','मिटाएँ':'mitaayein','बंद':'Band','हाँजी':'Haanji','कमीज':'kameez','सीना':'seena','कंधा':'kandha','लंबाई':'lambai','कमर':'kamar','बाज़ू':'baazu','बाजू':'baazu','लम्बाई':'lambai','कन्धा':'kandha','आप':'aap','आपका':'aapka','आपकी':'aapki','मैं':'main','हूँ':'hoon',
+  'साथी':'saathi','नमस्ते':'Namaste','एंट्री':'entry','लें':'lein','दिलाओ':'dilao','मिटाएँ':'mitaayein','बंद':'Band','हाँजी':'Haanji','कमीज':'kameez','सीना':'seena','कंधा':'kandha','लंबाई':'lambai','कमर':'kamar','बाज़ू':'baazu','बाजू':'baazu','लम्बाई':'lambai','कन्धा':'kandha','आप':'aap','आपका':'aapka','आपकी':'aapki','मैं':'main','हूँ':'hoon',
   'की':'ki','आज':'aaj','कल':'kal','है':'hai','हैं':'hain','जी':'ji','से':'se','का':'ka','के':'ke','में':'mein',
   'स्कैन':'scan','करके':'karke','पेमेंट':'payment','जार':'jar','पैकेट':'packet','किलो':'kilo',
   'ब्यूटी':'Beauty','आइब्रो':'Eyebrows','सीमा':'Seema','सपना':'Sapna','नीतू':'Neetu','प्रिया':'Priya','लेडीज़':'Ladies','लेडीज':'Ladies','ब्लाउज़':'blouse','ब्लाउज':'blouse','सलवार':'salwar','बत्रा':'Batra','आंटी':'aunty','गला':'gala','कमला':'Kamla','उषा':'Usha','बबीता':'Babita','जसलीन':'Jasleen','नींबू':'nimbu','रानी':'Rani','टेलर्स':'Tailors','टेलर':'tailor','अंजलि':'Anjali','रजनी':'Rajni','सुमन':'Suman','कोमल':'Komal','सरोज':'Saroj','हरी':'hari','मिर्च':'mirch','कुर्ती':'kurti','लगाना':'lagana','ऑफ़':'off','सेल':'sale','दिवाली':'Diwali','पोस्टर':'poster','हेयरस्टाइल':'hairstyle',
@@ -71,9 +71,8 @@ const SHUDDH:Record<string,string>={
 /** A fixed Hinglish label: as is in Hinglish, in shuddh Hindi for Hindi, else the English. */
 export const hx=(lang:Lang,hinglish:string,english:string)=>lang==='hl'?hinglish:lang==='hi'?SHUDDH[hinglish]??hinglish:english;
 export function display(value:string,lang:Lang,name=lang==='hi'?'आशा':'Asha',romanize=true){
-  const v=value.replace(/saathi|साथी|સાથી|ਸਾਥੀ|சாத்தி|సాథీ/gi,()=>name)
-    .replace(/\b(ledger|dashboard)\b/ig,lang==='hi'?'हिसाब':lang==='en'?'book':'Hisaab').replace(/\bpending\b/ig,lang==='en'?'due':lang==='hi'?'बकाया':'baaki')
-    .replace(/\bsubscription\b/ig,'plan').replace(/\bAI\b/g,()=>name).replace(/\blikho\b/gi,lang==='hi'?'बोलो':'bolo')
+  const v=value.replace(/\b(ledger|dashboard)\b/ig,lang==='hi'?'हिसाब':lang==='en'?'book':'Hisaab').replace(/\bpending\b/ig,lang==='en'?'due':lang==='hi'?'बकाया':'baaki')
+    .replace(/\bsubscription\b/ig,'plan')
     .replace(/[!]+/g,'.').replace(/\p{Extended_Pictographic}\uFE0F?/gu,'').replace(/₹\s*\d+(?:,\d+)*(?:\.\d+)?/g,x=>cash(Number(x.replace(/[,₹\s]/g,''))));
   // Several things in one line read as a sentence with commas, never joined by dots.
   const w=v.replace(/ *[·•] */g,', ');

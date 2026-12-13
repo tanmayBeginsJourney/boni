@@ -162,7 +162,7 @@ The turn lifecycle, every tool and the design decisions are in [docs/ARCHITECTUR
 ## Tests
 
 ```
-npm test          # 241 tests: pricing, onboarding, tools, readbacks, held answers, measurements, payments, posters, parser, guard, speech text
+npm test          # 243 tests: pricing, onboarding, tools, readbacks, held answers, measurements, payments, posters, parser, guard, speech text
 npm run eval      # needs ANTHROPIC_API_KEY: 60 spoken sentences through the real model
 npm run eval:newuser  # needs ANTHROPIC_API_KEY: five whole chats with new owners, through the app's own browser code
 npm run typecheck

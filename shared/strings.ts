@@ -160,7 +160,7 @@ const hi: Strings = {
     'वीडियो ढूँढ रही हूँ', 'सोच रही हूँ', 'वापस ले रही हूँ',
   ),
   clear: { label: 'सब मिटाएँ', ask: 'ऑर्डर, दाम और हिसाब सब मिट जाएगा। मिटाएँ?', yes: 'हाँ, मिटाएँ', no: 'रहने दें' },
-  whatCan: 'साथी क्या-क्या करती है',
+  whatCan: 'आशा क्या-क्या करती है',
   demo: 'डेमो मोड। उदाहरण वाले वाक्य समझती हूँ। खुली बातचीत के लिए Anthropic key जोड़िए।',
   err: {
     offline: 'इंटरनेट नहीं है। आपका लिखा सब यहीं है। नेट आने पर बोलिए।',
@@ -245,7 +245,7 @@ const en: Strings = {
     'Finding videos', 'Thinking', 'Taking it back',
   ),
   clear: { label: 'Clear everything', ask: 'Orders, prices and accounts will all be erased. Clear?', yes: 'Yes, clear', no: 'Keep it' },
-  whatCan: 'What Saathi can do',
+  whatCan: 'What Asha can do',
   demo: 'This is a demo. I understand the example sentences. Add an Anthropic key to talk about anything.',
   err: {
     offline: 'No internet. Everything you saved is still here. Speak once you are back online.',
@@ -330,7 +330,7 @@ const mr: Strings = {
     'विचार करते आहे', 'परत घेते आहे',
   ),
   clear: { label: 'सगळं पुसा', ask: 'ऑर्डर, भाव आणि हिशोब सगळं पुसलं जाईल. पुसायचं?', yes: 'हो, पुसा', no: 'राहू द्या' },
-  whatCan: 'साथी काय काय करते',
+  whatCan: 'आशा काय काय करते',
   demo: 'डेमो मोड. उदाहरणातली वाक्यं समजतात. मोकळ्या गप्पांसाठी Anthropic key जोडा.',
   err: {
     offline: 'इंटरनेट नाही. तुम्ही लिहिलेलं सगळं इथेच आहे. नेट आल्यावर बोला.',
@@ -415,7 +415,7 @@ const gu: Strings = {
     'વિચારું છું', 'પાછું લઉં છું',
   ),
   clear: { label: 'બધું ભૂંસી નાખો', ask: 'ઓર્ડર, ભાવ અને હિસાબ બધું ભૂંસાઈ જશે. ભૂંસવું છે?', yes: 'હા, ભૂંસો', no: 'રહેવા દો' },
-  whatCan: 'સાથી શું શું કરે છે',
+  whatCan: 'આશા શું શું કરે છે',
   demo: 'ડેમો મોડ. ઉદાહરણનાં વાક્યો સમજે છે. ખુલ્લી વાતચીત માટે Anthropic key ઉમેરો.',
   err: {
     offline: 'ઇન્ટરનેટ નથી. તમારું લખેલું બધું અહીં જ છે. નેટ આવે ત્યારે બોલો.',
@@ -500,7 +500,7 @@ const pa: Strings = {
     'ਵੀਡੀਓ ਲੱਭ ਰਹੀ ਹਾਂ', 'ਸੋਚ ਰਹੀ ਹਾਂ', 'ਵਾਪਸ ਲੈ ਰਹੀ ਹਾਂ',
   ),
   clear: { label: 'ਸਭ ਮਿਟਾਓ', ask: 'ਆਰਡਰ, ਰੇਟ ਤੇ ਹਿਸਾਬ ਸਭ ਮਿਟ ਜਾਵੇਗਾ। ਮਿਟਾਉਣਾ ਹੈ?', yes: 'ਹਾਂ, ਮਿਟਾਓ', no: 'ਰਹਿਣ ਦਿਓ' },
-  whatCan: 'ਸਾਥੀ ਕੀ-ਕੀ ਕਰਦੀ ਹੈ',
+  whatCan: 'ਆਸ਼ਾ ਕੀ-ਕੀ ਕਰਦੀ ਹੈ',
   demo: 'ਡੈਮੋ ਮੋਡ। ਮਿਸਾਲ ਵਾਲੇ ਵਾਕ ਸਮਝਦੀ ਹਾਂ। ਖੁੱਲ੍ਹੀ ਗੱਲਬਾਤ ਲਈ Anthropic key ਜੋੜੋ।',
   err: {
     offline: 'ਇੰਟਰਨੈੱਟ ਨਹੀਂ ਹੈ। ਤੁਹਾਡਾ ਲਿਖਿਆ ਸਭ ਇੱਥੇ ਹੀ ਹੈ। ਨੈੱਟ ਆਉਣ ਤੇ ਬੋਲੋ।',
@@ -586,7 +586,7 @@ const ta: Strings = {
     'வீடியோ தேடுகிறேன்', 'யோசிக்கிறேன்', 'திரும்ப எடுக்கிறேன்',
   ),
   clear: { label: 'எல்லாம் அழி', ask: 'ஆர்டர், விலை, கணக்கு எல்லாம் அழிந்துவிடும். அழிக்கவா?', yes: 'ஆமாம், அழி', no: 'வேண்டாம்' },
-  whatCan: 'சாத்தி என்னென்ன செய்யும்',
+  whatCan: 'ஆஷா என்னென்ன செய்யும்',
   demo: 'டெமோ மோட். உதாரண வாக்கியங்கள் மட்டும் புரியும். சுதந்திரமாகப் பேச Anthropic key சேருங்க.',
   err: {
     offline: 'இன்டர்நெட் இல்லை. நீங்க எழுதியது எல்லாம் இங்கேயே இருக்கு. நெட் வந்ததும் பேசுங்க.',
@@ -671,7 +671,7 @@ const te: Strings = {
     'వీడియోలు వెతుకుతున్నాను', 'ఆలోచిస్తున్నాను', 'వెనక్కి తీసుకుంటున్నాను',
   ),
   clear: { label: 'అన్నీ తుడిచేయండి', ask: 'ఆర్డర్లు, ధరలు, లెక్కలు అన్నీ పోతాయి. తుడిచేయాలా?', yes: 'అవును, తుడిచేయండి', no: 'వద్దు' },
-  whatCan: 'సాథీ ఏమేం చేస్తుంది',
+  whatCan: 'ఆశ ఏమేం చేస్తుంది',
   demo: 'డెమో మోడ్. ఉదాహరణ వాక్యాలు మాత్రమే అర్థమవుతాయి. స్వేచ్ఛగా మాట్లాడాలంటే Anthropic key జోడించండి.',
   err: {
     offline: 'ఇంటర్నెట్ లేదు. మీరు రాసినదంతా ఇక్కడే ఉంది. నెట్ వచ్చాక చెప్పండి.',
@@ -908,7 +908,7 @@ export const UI: Record<Lang, Ui> = withHl({
     kinds: { price: 'விலை', order: 'ஆர்டர்', poster: 'போஸ்டர்', paid: 'பணம் வந்தது', booking: 'புக்கிங்' },
     homeAsk: 'இன்று உங்களுக்கு என்ன உதவி செய்யட்டும், சொல்லுங்கள்.',
     homeHint: 'விலை போடுவது, போஸ்டர் செய்வது, ஆர்டர் எழுதுவது. சொன்னால் போதும்.',
-    welcome: 'வணக்கம், நான் உங்கள் தொழில் சாத்தி.\nஉங்க பேர் என்ன?',
+    welcome: 'வணக்கம், நான் உங்கள் தொழில் துணை.\nஉங்க பேர் என்ன?',
     welcomeHint: 'சொன்னால் போதும். எதுவும் எழுத வேண்டாம்.',
     micHint: 'பேச மைக்கை அழுத்துங்க',
     language: 'மொழி',
@@ -940,7 +940,7 @@ export const UI: Record<Lang, Ui> = withHl({
     kinds: { price: 'ధర', order: 'ఆర్డర్', poster: 'పోస్టర్', paid: 'డబ్బు వచ్చింది', booking: 'బుకింగ్' },
     homeAsk: 'ఈ రోజు మీకు ఏం సహాయం చేయాలి, చెప్పండి.',
     homeHint: 'ధర కట్టడం, పోస్టర్ చేయడం, లేదా ఆర్డర్ రాయడం. చెప్పండి చాలు.',
-    welcome: 'నమస్తే, నేను మీ వ్యాపార సాథీ.\nమీ పేరు ఏమిటి?',
+    welcome: 'నమస్తే, నేను మీ వ్యాపార తోడు.\nమీ పేరు ఏమిటి?',
     welcomeHint: 'చెప్పండి చాలు. ఏమీ రాయాల్సిన పని లేదు.',
     micHint: 'మాట్లాడటానికి మైక్ నొక్కండి',
     language: 'భాష',
@@ -1115,16 +1115,16 @@ export const READBACK: Record<Lang, Readback> = withHl({
 });
 
 /** Spoken readback before a save: whole sentences, never a list of fields. */
-export type Spoken = Record<'job'|'by'|'at'|'sums'|'nothing'|'full'|'pay'|'clear'|'due'|'price'|'priceNew'|'batch'|'costs'|'got', string>;
+export type Spoken = Record<'job'|'by'|'at'|'sums'|'nothing'|'full'|'pay'|'clear'|'due'|'price'|'priceNew'|'batch'|'costs'|'got'|'fixed'|'given', string>;
 export const SPOKEN: Record<Lang, Spoken> = withHl({
-  en: { got: "{parts} received.", job: "{item} for {who}, {when}.", by: "by {day}", at: "{day}, {time}", sums: "A ₹{total} job, ₹{paid} advance received, ₹{left} still due.", nothing: "A ₹{total} job, nothing received yet.", full: "A ₹{total} job, paid in full.", pay: "{parts} received, ₹{sum} in all.", clear: "{who} is fully paid up.", due: "{who} still owes ₹{left}.", price: "{item} goes from ₹{old} to ₹{new}.", priceNew: "{item} at ₹{new}.", batch: "{units} {unit} of {item}", costs: "Costs: {lines}." },
-  hi: { got: "{parts} मिले।", job: "{when} {who} के लिए {item}।", by: "{day} तक", at: "{day} {time}", sums: "₹{total} का काम, ₹{paid} एडवांस मिला, ₹{left} बाकी।", nothing: "₹{total} का काम, अभी कुछ नहीं मिला।", full: "₹{total} का काम, पूरा पैसा मिल गया।", pay: "{parts} मिले, कुल ₹{sum}।", clear: "{who} का हिसाब बराबर।", due: "{who} के ₹{left} अभी बाकी।", price: "{item} का दाम ₹{old} से ₹{new}।", priceNew: "{item} का दाम ₹{new}।", batch: "{units} {unit} {item}", costs: "खर्च: {lines}।" },
-  mr: { got: "{parts} मिळाले.", job: "{when} {who} यांच्यासाठी {item}.", by: "{day} पर्यंत", at: "{day} {time}", sums: "₹{total} चं काम, ₹{paid} आगाऊ मिळाले, ₹{left} बाकी.", nothing: "₹{total} चं काम, अजून काही मिळालं नाही.", full: "₹{total} चं काम, पूर्ण पैसे मिळाले.", pay: "{parts} मिळाले, एकूण ₹{sum}.", clear: "{who} यांचा हिशोब पूर्ण.", due: "{who} यांचे ₹{left} अजून बाकी.", price: "{item} चा दर ₹{old} वरून ₹{new}.", priceNew: "{item} चा दर ₹{new}.", batch: "{units} {unit} {item}", costs: "खर्च: {lines}." },
-  gu: { got: "{parts} મળ્યા.", job: "{when} {who} માટે {item}.", by: "{day} સુધી", at: "{day} {time}", sums: "₹{total}નું કામ, ₹{paid} એડવાન્સ મળ્યા, ₹{left} બાકી.", nothing: "₹{total}નું કામ, હજી કંઈ મળ્યું નથી.", full: "₹{total}નું કામ, પૂરા પૈસા મળી ગયા.", pay: "{parts} મળ્યા, કુલ ₹{sum}.", clear: "{who}નો હિસાબ બરાબર.", due: "{who}ના ₹{left} હજી બાકી.", price: "{item}નો ભાવ ₹{old}થી ₹{new}.", priceNew: "{item}નો ભાવ ₹{new}.", batch: "{units} {unit} {item}", costs: "ખર્ચ: {lines}." },
-  pa: { got: "{parts} ਮਿਲੇ।", job: "{when} {who} ਲਈ {item}।", by: "{day} ਤੱਕ", at: "{day} {time}", sums: "₹{total} ਦਾ ਕੰਮ, ₹{paid} ਐਡਵਾਂਸ ਮਿਲਿਆ, ₹{left} ਬਾਕੀ।", nothing: "₹{total} ਦਾ ਕੰਮ, ਅਜੇ ਕੁਝ ਨਹੀਂ ਮਿਲਿਆ।", full: "₹{total} ਦਾ ਕੰਮ, ਪੂਰੇ ਪੈਸੇ ਮਿਲ ਗਏ।", pay: "{parts} ਮਿਲੇ, ਕੁੱਲ ₹{sum}।", clear: "{who} ਦਾ ਹਿਸਾਬ ਬਰਾਬਰ।", due: "{who} ਦੇ ₹{left} ਅਜੇ ਬਾਕੀ।", price: "{item} ਦਾ ਭਾਅ ₹{old} ਤੋਂ ₹{new}।", priceNew: "{item} ਦਾ ਭਾਅ ₹{new}।", batch: "{units} {unit} {item}", costs: "ਖਰਚਾ: {lines}।" },
-  ta: { got: "{parts} வந்தது.", job: "{when} {who} அவர்களுக்கு {item}.", by: "{day} க்குள்", at: "{day} {time}", sums: "₹{total} வேலை, ₹{paid} முன்பணம் வந்தது, ₹{left} பாக்கி.", nothing: "₹{total} வேலை, இன்னும் எதுவும் வரவில்லை.", full: "₹{total} வேலை, முழுப் பணமும் வந்தது.", pay: "{parts} வந்தது, மொத்தம் ₹{sum}.", clear: "{who} கணக்கு சரியாகிவிட்டது.", due: "{who} இன்னும் ₹{left} தர வேண்டும்.", price: "{item} விலை ₹{old} இலிருந்து ₹{new}.", priceNew: "{item} விலை ₹{new}.", batch: "{units} {unit} {item}", costs: "செலவு: {lines}." },
-  te: { got: "{parts} వచ్చాయి.", job: "{when} {who} గారికి {item}.", by: "{day} లోపు", at: "{day} {time}", sums: "₹{total} పని, ₹{paid} అడ్వాన్స్ వచ్చింది, ₹{left} బాకీ.", nothing: "₹{total} పని, ఇంకా ఏమీ రాలేదు.", full: "₹{total} పని, మొత్తం డబ్బు వచ్చింది.", pay: "{parts} వచ్చాయి, మొత్తం ₹{sum}.", clear: "{who} లెక్క సరిపోయింది.", due: "{who} ఇంకా ₹{left} ఇవ్వాలి.", price: "{item} ధర ₹{old} నుండి ₹{new}.", priceNew: "{item} ధర ₹{new}.", batch: "{units} {unit} {item}", costs: "ఖర్చు: {lines}." },
+  en: { fixed: "{who}: ₹{new} instead of ₹{old}.", given: "{item} handed over to {who}.", got: "{parts} received.", job: "{item} for {who}, {when}.", by: "by {day}", at: "{day}, {time}", sums: "A ₹{total} job, ₹{paid} advance received, ₹{left} still due.", nothing: "A ₹{total} job, nothing received yet.", full: "A ₹{total} job, paid in full.", pay: "{parts} received, ₹{sum} in all.", clear: "{who} is fully paid up.", due: "{who} still owes ₹{left}.", price: "{item} goes from ₹{old} to ₹{new}.", priceNew: "{item} at ₹{new}.", batch: "{units} {unit} of {item}", costs: "Costs: {lines}." },
+  hi: { fixed: "{who} के ₹{old} की जगह ₹{new}।", given: "{who} को {item} दे दिया।", got: "{parts} मिले।", job: "{when} {who} के लिए {item}।", by: "{day} तक", at: "{day} {time}", sums: "₹{total} का काम, ₹{paid} एडवांस मिला, ₹{left} बाकी।", nothing: "₹{total} का काम, अभी कुछ नहीं मिला।", full: "₹{total} का काम, पूरा पैसा मिल गया।", pay: "{parts} मिले, कुल ₹{sum}।", clear: "{who} का हिसाब बराबर।", due: "{who} के ₹{left} अभी बाकी।", price: "{item} का दाम ₹{old} से ₹{new}।", priceNew: "{item} का दाम ₹{new}।", batch: "{units} {unit} {item}", costs: "खर्च: {lines}।" },
+  mr: { fixed: "{who} यांचे ₹{old} ऐवजी ₹{new}.", given: "{who} यांना {item} दिलं.", got: "{parts} मिळाले.", job: "{when} {who} यांच्यासाठी {item}.", by: "{day} पर्यंत", at: "{day} {time}", sums: "₹{total} चं काम, ₹{paid} आगाऊ मिळाले, ₹{left} बाकी.", nothing: "₹{total} चं काम, अजून काही मिळालं नाही.", full: "₹{total} चं काम, पूर्ण पैसे मिळाले.", pay: "{parts} मिळाले, एकूण ₹{sum}.", clear: "{who} यांचा हिशोब पूर्ण.", due: "{who} यांचे ₹{left} अजून बाकी.", price: "{item} चा दर ₹{old} वरून ₹{new}.", priceNew: "{item} चा दर ₹{new}.", batch: "{units} {unit} {item}", costs: "खर्च: {lines}." },
+  gu: { fixed: "{who}ના ₹{old}ની જગ્યાએ ₹{new}.", given: "{who}ને {item} આપી દીધું.", got: "{parts} મળ્યા.", job: "{when} {who} માટે {item}.", by: "{day} સુધી", at: "{day} {time}", sums: "₹{total}નું કામ, ₹{paid} એડવાન્સ મળ્યા, ₹{left} બાકી.", nothing: "₹{total}નું કામ, હજી કંઈ મળ્યું નથી.", full: "₹{total}નું કામ, પૂરા પૈસા મળી ગયા.", pay: "{parts} મળ્યા, કુલ ₹{sum}.", clear: "{who}નો હિસાબ બરાબર.", due: "{who}ના ₹{left} હજી બાકી.", price: "{item}નો ભાવ ₹{old}થી ₹{new}.", priceNew: "{item}નો ભાવ ₹{new}.", batch: "{units} {unit} {item}", costs: "ખર્ચ: {lines}." },
+  pa: { fixed: "{who} ਦੇ ₹{old} ਦੀ ਥਾਂ ₹{new}।", given: "{who} ਨੂੰ {item} ਦੇ ਦਿੱਤਾ।", got: "{parts} ਮਿਲੇ।", job: "{when} {who} ਲਈ {item}।", by: "{day} ਤੱਕ", at: "{day} {time}", sums: "₹{total} ਦਾ ਕੰਮ, ₹{paid} ਐਡਵਾਂਸ ਮਿਲਿਆ, ₹{left} ਬਾਕੀ।", nothing: "₹{total} ਦਾ ਕੰਮ, ਅਜੇ ਕੁਝ ਨਹੀਂ ਮਿਲਿਆ।", full: "₹{total} ਦਾ ਕੰਮ, ਪੂਰੇ ਪੈਸੇ ਮਿਲ ਗਏ।", pay: "{parts} ਮਿਲੇ, ਕੁੱਲ ₹{sum}।", clear: "{who} ਦਾ ਹਿਸਾਬ ਬਰਾਬਰ।", due: "{who} ਦੇ ₹{left} ਅਜੇ ਬਾਕੀ।", price: "{item} ਦਾ ਭਾਅ ₹{old} ਤੋਂ ₹{new}।", priceNew: "{item} ਦਾ ਭਾਅ ₹{new}।", batch: "{units} {unit} {item}", costs: "ਖਰਚਾ: {lines}।" },
+  ta: { fixed: "{who}: ₹{old} க்குப் பதில் ₹{new}.", given: "{who} அவர்களிடம் {item} கொடுத்தாயிற்று.", got: "{parts} வந்தது.", job: "{when} {who} அவர்களுக்கு {item}.", by: "{day} க்குள்", at: "{day} {time}", sums: "₹{total} வேலை, ₹{paid} முன்பணம் வந்தது, ₹{left} பாக்கி.", nothing: "₹{total} வேலை, இன்னும் எதுவும் வரவில்லை.", full: "₹{total} வேலை, முழுப் பணமும் வந்தது.", pay: "{parts} வந்தது, மொத்தம் ₹{sum}.", clear: "{who} கணக்கு சரியாகிவிட்டது.", due: "{who} இன்னும் ₹{left} தர வேண்டும்.", price: "{item} விலை ₹{old} இலிருந்து ₹{new}.", priceNew: "{item} விலை ₹{new}.", batch: "{units} {unit} {item}", costs: "செலவு: {lines}." },
+  te: { fixed: "{who}: ₹{old} బదులు ₹{new}.", given: "{who} గారికి {item} ఇచ్చేశారు.", got: "{parts} వచ్చాయి.", job: "{when} {who} గారికి {item}.", by: "{day} లోపు", at: "{day} {time}", sums: "₹{total} పని, ₹{paid} అడ్వాన్స్ వచ్చింది, ₹{left} బాకీ.", nothing: "₹{total} పని, ఇంకా ఏమీ రాలేదు.", full: "₹{total} పని, మొత్తం డబ్బు వచ్చింది.", pay: "{parts} వచ్చాయి, మొత్తం ₹{sum}.", clear: "{who} లెక్క సరిపోయింది.", due: "{who} ఇంకా ₹{left} ఇవ్వాలి.", price: "{item} ధర ₹{old} నుండి ₹{new}.", priceNew: "{item} ధర ₹{new}.", batch: "{units} {unit} {item}", costs: "ఖర్చు: {lines}." },
 });
 // Hinglish readbacks are written in Latin letters, not converted letter by letter.
-SPOKEN.hl = { got: '{parts} mile.', job: '{when} {who} ke liye {item}.', by: '{day} tak', at: '{day} {time}', sums: '₹{total} ka kaam, ₹{paid} advance mila, ₹{left} baaki.', nothing: '₹{total} ka kaam, abhi kuch nahi mila.', full: '₹{total} ka kaam, poora paisa mil gaya.', pay: '{parts} mile, kul ₹{sum}.', clear: '{who} ka hisaab barabar.', due: '{who} ke ₹{left} abhi baaki.', price: '{item} ka daam ₹{old} se ₹{new}.', priceNew: '{item} ka daam ₹{new}.', batch: '{units} {unit} {item}', costs: 'Kharch: {lines}.' };
+SPOKEN.hl = { fixed: '{who} ke ₹{old} ki jagah ₹{new}.', given: '{who} ko {item} de diya.', got: '{parts} mile.', job: '{when} {who} ke liye {item}.', by: '{day} tak', at: '{day} {time}', sums: '₹{total} ka kaam, ₹{paid} advance mila, ₹{left} baaki.', nothing: '₹{total} ka kaam, abhi kuch nahi mila.', full: '₹{total} ka kaam, poora paisa mil gaya.', pay: '{parts} mile, kul ₹{sum}.', clear: '{who} ka hisaab barabar.', due: '{who} ke ₹{left} abhi baaki.', price: '{item} ka daam ₹{old} se ₹{new}.', priceNew: '{item} ka daam ₹{new}.', batch: '{units} {unit} {item}', costs: 'Kharch: {lines}.' };
 

@@ -287,7 +287,8 @@ describe('tools', () => {
     const out = run('save_profile', EMPTY_STATE, { name: 'सुनीता', town: 'करनाल', work: 'आम का अचार', kind: 'goods' });
     expect(out.state.profile).toMatchObject({ name: 'सुनीता', town: 'करनाल', work: 'आम का अचार', kind: 'goods' });
     expect(out.card?.kind).toBe('today');
-    expect(run('save_profile', EMPTY_STATE, { town: 'करनाल' }).result.error).toBeTruthy();
+    expect(run('save_profile', EMPTY_STATE, { town: 'करनाल' }).state.profile).toMatchObject({ name: '', town: 'करनाल' });
+    expect(run('save_profile', EMPTY_STATE, {}).result.error).toBeTruthy();
   });
 });
 

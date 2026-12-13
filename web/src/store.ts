@@ -6,7 +6,7 @@ import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, State, ToolNa
 import { seedShop, SHOPS, type ShopKey } from '../../shared/seed.js';
 import { line, fallbackLine } from '../../shared/lines.js';
 import { changes, describeActivity, type Activity } from '../../shared/activity.js';
-import { corrects, decision, needsNoCheck, readback } from '../../shared/review.js';
+import { corrects, decision, needsNoCheck, readback, waits } from '../../shared/review.js';
 import { addDays } from '../../shared/dates.js';
 import { monthlyJobs, notices, type Notice, type NoticeLog } from '../../shared/business.js';
 import { OPTIONS, PERSONAL, BUSINESS, REVIEW, STRINGS } from '../../shared/strings.js';
@@ -68,6 +68,7 @@ export type Store = {
 };
 
 const STATE_KEY = 'saathi_state';
+const DRAFT_KEY = 'saathi_draft';
 // A new key: the old one held 'hi' for what was really Hinglish, now its own choice ('hl').
 const LANG_KEY = 'saathi_language';
 const OLD_LANG_KEY = 'saathi_lang';
@@ -268,7 +269,26 @@ function persist(data: State, activity: Activity[] = [], previous?: State) {
   }
 }
 
+/** What was read back and not yet answered outlives a reload: the question comes back with it. */
+function keepDraft(turn: Draft) {
+  if (S.practice) return;
+  const { attachment: _photo, clip: _clip, ...rest } = turn;
+  write(DRAFT_KEY, JSON.stringify(rest));
+}
+function restoreDraft() {
+  if (S.practice || draft) return;
+  try {
+    const saved = JSON.parse(read(DRAFT_KEY) || 'null') as Draft | null;
+    if (!saved) return;
+    if (Date.now() >= saved.expires || saved.day !== S.today || JSON.stringify(saved.base) !== JSON.stringify(S.data)) { write(DRAFT_KEY, ''); return; }
+    draft = { ...saved, base: S.data };
+    const r = REVIEW[S.lang];
+    set({ reviewing: true, me: saved.text, chips: [{ label: r.yes }, { label: r.no }], line: { text: readback(S.data, saved.data, S.lang) } });
+  } catch { write(DRAFT_KEY, ''); }
+}
+
 function discard() {
+  write(DRAFT_KEY, '');
   if (!draft) return;
   draft = undefined;
   set({ currentImage: undefined, reviewing: false, chips: [], line: null, me: null });
@@ -762,6 +782,11 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
   const today = S.practice ? S.today : localDay();
   const choice = draft && /^(haan,? sahi hai|haanji|bilkul sahi)[.!।]?$/i.test(text)?'yes':decision(text);
   const pending = draft;
+  // "Ruko, ek minute": neither a yes nor the next thing. The question stays open.
+  if (pending && waits(text)) {
+    reply(readback(pending.base, pending.data, S.lang));
+    return true;
+  }
   if (pending) {
     discard();
     if (choice) {
@@ -816,7 +841,8 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
       if (ev.type === 'doing') set({ doing: ev.tool });
       if (ev.type === 'card') {
         if (ev.tool === 'undo') undo = true;
-        if (ev.tool !== 'save_profile' || ev.card.kind !== 'today' || ev.card.due.length || ev.card.upcoming.length) card = ev.card;
+        // Telling her name does not ask to see today's work.
+        if (ev.tool !== 'save_profile') card = ev.card;
       }
       if (ev.type === 'say') answer = ev.text;
       if (ev.type === 'chips') chips = ev.chips.slice(0, 4);
@@ -843,6 +869,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
       return publish({ ...turn, data: req.state }, false);
     }
     draft = turn;
+    keepDraft(turn);
     const r = REVIEW[lang];
     set({ reviewing: true, chips: [{ label: r.yes }, { label: r.no }] });
     reply(prompt);
@@ -872,6 +899,7 @@ if (typeof window !== 'undefined') {
   if (STAGE && S.account) S = { ...S, greet: S.greet + 1 };
   restoreChat();
   refreshToday();
+  restoreDraft();
   window.addEventListener('online', () => void refreshHealth());
   window.addEventListener('offline', () => void refreshHealth());
   document.addEventListener('visibilitychange', () => {

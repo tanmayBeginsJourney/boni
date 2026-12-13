@@ -236,23 +236,24 @@ const SERVICE_WORK = /tailor|darzi|silai|stitch|boutique|parlo[u]?r|salon|beaut|
 const saveProfile = def({
   name: 'save_profile',
   description:
-    'Create or update her shop profile. Call it at once with whatever she has told you so far, her name alone is enough, and again as more comes, and whenever she gives a UPI ID or corrects any of these. Only pass the fields she said.',
+    'Create or update her shop profile. Call it at once with whatever she has told you so far, any one of name, town or work is enough even if she will not give her name, and again as more comes, and whenever she gives a UPI ID or corrects any of these. Only pass the fields she said.',
   schema: z.object({
     schedule: z.enum(['slot','deadline']).optional(),
     repeat: z.boolean().optional(),
-    assistant: z.string().trim().min(1).max(60).optional(),
-    voice: z.enum(['female','male']).optional(),
-    tone: z.enum(['respectful','casual']).optional(),
+    assistant: z.string().trim().min(1).max(60).optional().describe('A new name for you, Asha, only when the owner asks to call you something else'),
+    voice: z.enum(['female','male']).optional().describe('YOUR speaking voice, only when the owner asks you to change it. Never the owner\'s own gender.'),
+    tone: z.enum(['respectful','casual']).optional().describe('Only when the owner asks you to talk more casually or more formally. Never guess it.'),
     name: z.string().optional().describe('Her first name, as she said it'),
     town: z.string().optional(),
-    work: z.string().optional().describe('What she makes or does, e.g. "आम का अचार", "मेहंदी और पार्लर"'),
+    work: z.string().optional().describe('Only what she makes or does, never prices: rates go to set_rates or set_price in the same turn, e.g. "आम का अचार", "मेहंदी और पार्लर"'),
     kind: z.enum(['goods', 'service']).optional().describe('goods = she makes and sells things; service = she charges for her time (tailoring, mehndi, parlour)'),
     upi: z.string().optional().describe('UPI ID such as name@upi'),
   }),
   run(state, input, ctx) {
     const prev = state.profile;
     const name = (input.name ?? prev?.name ?? '').trim();
-    if (!name) return fail(state, ctx, 'err_need_name', 'Her name is missing. Ask her name.');
+    // Work or town without a name is still worth keeping: some people give their name last, or not at all.
+    if (!name && !input.work?.trim() && !input.town?.trim() && !prev) return fail(state, ctx, 'err_need_name', 'Her name is missing. Ask her name.');
     const profile = {
       ...(prev ?? {}),
       started: prev?.started ?? ctx.today,
@@ -699,7 +700,7 @@ const addOrder = def({
 const recordPayment = def({
   name: 'record_payment',
   description:
-    'Record money a customer paid for an order already written down. Pass amount, or full when she says all of it was paid ("पूरे पैसे दे दिए"). If she says the payment you just recorded had the wrong amount ("गलत, 300 था"), call this again with the right amount and correct_last true: it replaces that payment instead of adding a second one.',
+    'Record money a customer paid for an order already written down. Pass amount, or full when she says all of it was paid ("पूरे पैसे दे दिए"). If she says the payment you just recorded had the wrong amount ("गलत, 300 था"), call this again with the right amount and correct_last true: it replaces that payment instead of adding a second one. Look at last_payments in the state to see which one she means: when she names no customer it is the newest one, and was is its old amount.',
   schema: z.object({
     customer: z.string().describe('Customer name. Reuse the exact spelling from state orders.'),
     amount: z.number().positive().optional().describe('Rupees received'),
@@ -707,6 +708,7 @@ const recordPayment = def({
     method: paymentMethod,
     order_id: z.number().int().positive().optional().describe('Use when she specifies an invoice or month'),
     correct_last: z.boolean().optional().describe("true to replace this customer's most recent payment with this amount"),
+    was: z.number().positive().optional().describe('With correct_last: the amount as it was first written, so the right payment is changed ("200 nahi, 150 tha" is was 200, amount 150)'),
   }),
   run(state, input, ctx) {
     const name = matchName(customerNames(state), input.customer);
@@ -725,12 +727,12 @@ const recordPayment = def({
       let idx = -1;
       for (let i = ledger.length - 1; i >= 0; i--) {
         const e = ledger[i];
-        if (e.kind === 'in' && e.orderId !== undefined && ids.has(e.orderId)) {
+        if (e.kind === 'in' && !e.refund && e.orderId !== undefined && ids.has(e.orderId) && (input.was === undefined || e.amount === rupees(input.was))) {
           idx = i;
           break;
         }
       }
-      if (idx < 0) return fail(state, ctx, 'err_no_payment', `${name} has no earlier payment to correct.`, { customer: name });
+      if (idx < 0) return fail(state, ctx, 'err_no_payment', `${name} has no earlier payment${input.was ? ` of ₹${rupees(input.was)}` : ''} to correct. Check last_payments for whose it was.`, { customer: name });
       // One payment can be spread over several orders ("e7", "e7.2"): take back all of it.
       if (ledger.slice(idx + 1).some(e => e.refund && e.orderId && ids.has(e.orderId))) return fail(state,ctx,'err_bad_input','A later refund exists. Do not overwrite the original payment.');
       const base = ledger[idx].id.split('.')[0];

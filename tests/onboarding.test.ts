@@ -5,7 +5,7 @@ import { oneSumAway } from '../server/agent.js';
 import { plan } from '../server/brain.js';
 import { runTool } from '../server/tools.js';
 import { resolveDay } from '../shared/dates.js';
-import { corrects, needsNoCheck } from '../shared/review.js';
+import { corrects, needsNoCheck, readback } from '../shared/review.js';
 import { looksEnglish, looksHinglish } from '../shared/words.js';
 import { EMPTY_STATE, type State } from '../shared/types.js';
 
@@ -45,6 +45,22 @@ describe('in the browser', () => {
     await send('no, it was for Neha', 'voice');
     expect(getState().data.orders[0].paid).toBe(500);
     expect(JSON.parse(String(fetcher.mock.calls.at(-1)![1].body)).history.map((h: { text: string }) => h.text).join()).toContain('Pooja paid 1000 UPI');
+  });
+
+  it('keeps the question open over "ruko" and over a reload', async () => {
+    let store = await import('../web/src/store.js');
+    await store.send('Pooja paid 1000 UPI', 'voice');
+    await store.send('ruko ek minute', 'voice');
+    expect(store.getState()).toMatchObject({ reviewing: true, data: { orders: [{ paid: 500 }] } });
+    vi.resetModules();
+    vi.stubGlobal('window', { addEventListener() {} });
+    vi.stubGlobal('document', { hidden: false, addEventListener() {}, documentElement: { dataset: {} }, querySelector: () => null });
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+    store = await import('../web/src/store.js');
+    expect(store.getState().reviewing).toBe(true);
+    await store.send('haan', 'voice');
+    expect(store.getState().data.orders[0].paid).toBe(1500);
+    expect(db.get('saathi_draft')).toBe('');
   });
 
   it('saves who she is as she says it, and answers Hinglish on an English screen in Hinglish', async () => {
@@ -87,6 +103,16 @@ describe('the checks', () => {
   it('tells a correction from moving on', () => {
     for (const t of ['नहीं, तेल 180 का था।', 'Nahi, tel 180 ka tha', 'tel 180 ka tha', 'हाँ पर 600 एडवांस था', 'galat hai, 6 the', 'arre kal nahi, mangalvar']) expect(corrects(t), t).toBe(true);
     for (const t of ['Yahan mere customer ka naap lo, chhati 40', 'Haan na, ₹800 ka ye kurta banana hai', 'aaj ka kaam batao', 'mujhe customer nahi dikh raha', 'Neha wants 2 cakes by Friday']) expect(corrects(t), t).toBe(false);
+  });
+  it('puts right the payment she means, and says so plainly', () => {
+    const two: State = { ...EMPTY_STATE, nextOrderId: 3, orders: [{ id: 1, customer: 'Gupta ji', item: 'blouse', qty: 1, due: ctx.today, total: 450, paid: 450, status: 'open' }, { id: 2, customer: 'Sharma ji', item: 'suit', qty: 1, due: ctx.today, total: 800, paid: 500, status: 'open' }],
+      ledger: [{ id: 'e1', date: ctx.today, kind: 'in', amount: 200, method: 'cash', note: '', orderId: 1 }, { id: 'e2', date: ctx.today, kind: 'in', amount: 300, method: 'upi', note: '', orderId: 2 }, { id: 'e3', date: ctx.today, kind: 'in', amount: 200, method: 'cash', note: '', orderId: 2 }] };
+    const fixed = runTool('record_payment', two, { customer: 'Sharma ji', amount: 150, was: 200, correct_last: true }, ctx).state;
+    expect(fixed.orders.map((o) => o.paid)).toEqual([450, 450]);
+    expect(readback(two, fixed, 'hl')).toMatch(/^Sharma ji ke ₹200 ki jagah ₹150\. Sharma ji ke ₹350 abhi baaki\./);
+    expect(runTool('record_payment', two, { customer: 'Sharma ji', amount: 150, was: 999, correct_last: true }, ctx).state).toBe(two);
+    const given = runTool('update_order', two, { customer: 'Gupta ji', status: 'delivered' }, ctx).state;
+    expect(readback(two, given, 'hl')).toMatch(/^Gupta ji ko blouse de diya\. Gupta ji ka hisaab barabar\./);
   });
   it('always checks money with her', () => expect(needsNoCheck(shop, runTool('record_payment', shop, { customer: 'Pooja', amount: 100 }, ctx).state)).toBe(false));
   it('lets a figure through when it is one right sum away', () => {

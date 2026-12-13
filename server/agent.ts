@@ -351,6 +351,7 @@ export function stateBlock(state: State, ctx: Ctx): string {
       };
     }),
     orders,
+    last_payments_oldest_first: state.ledger.filter((e) => e.kind === 'in').slice(-8).map((e) => ({ customer: state.orders.find((o) => o.id === e.orderId)?.customer ?? e.note, amount: e.amount, method: e.method, date: e.date })),
     plans: state.plans, festivals: state.festivals,
     // Which details are kept, so the model does not save them again, but never the values: those are private, and read with customer_details when she asks.
     customers_with_saved_details: state.customers?.slice(-60).map(c => ({ name: c.name, saved: c.fields.map(f => f.label) })),
@@ -377,9 +378,6 @@ const NOTES =
 
 /** Words that tell her something has just been written down. */
 const CLAIM = /(?:^(?:saved|recorded|booked|updated|logged)\b|\bi(?:'ve| have)? (?:saved|recorded|added|logged|booked|updated)\b|\bsaved it\b|booking confirmed|\b(?:likh|note|save|add|darj|book|record|update)\s+(?:kar\s+)?(?:liya|li|liye|diya|di|diye|ho gaya|ho gayi|ho gaye|kar liya)\b|(?:लिख|नोट|सेव|ऐड|दर्ज|बुक)\s+(?:कर\s+)?(?:लिया|ली|लिए|दिया|दी|दिए|हो गया|हो गई)|नोंद केली|નોંધી લીધું|ਲਿਖ ਲਿਆ|சேமித்தேன்|నమోదు చేశాను)/iu;
-
-/** "₹200 mil gaye" in answer to a payment she has just named. It may also be plain recall, so it only earns a second look. */
-const RECEIVED = /\b(?:mil|aa)\s+ga(?:ya|ye|yi)\b|(?:मिल|आ)\s+ग(?:या|ए|ये|ई)/iu;
 
 /** True when `n` is one sum, difference, product or share of two figures in `workings`. Code checks the arithmetic; the model need not avoid it. */
 export function oneSumAway(n: number, workings: string[]): boolean {
@@ -431,7 +429,7 @@ function demoTurn(req: TurnRequest, emit: Emit, fellBack: boolean, error?: strin
     let p: ReturnType<typeof plan> | null = null;
     try { p = plan(req); } catch { /* said below */ }
     if (p?.kind !== 'tool' || !READ_ONLY.has(p.tool)) {
-      const say = line('retry', req.lang, {}, req.text);
+      const say = line('busy', req.lang);
       emit({ type: 'say', text: say });
       emit({ type: 'chips', chips: [] });
       emit({ type: 'state', state: req.state, wrote: false });
@@ -671,7 +669,7 @@ export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: st
   let claimChecked = false;
   /** What is wrong with a finished reply, as a note to the model, or null when it can be said as it is. */
   const problem = (text: string): string | null => {
-    if (!text) return null;
+    if (!text) return calls.length ? 'That is done. Now say your reply to her, in one or two spoken sentences.' : null;
     if (looksLikeNotes(text)) {
       languageRetries++;
       return 'That contained notes to yourself, which she would hear read aloud. Write only the words you say to her about what she asked: no apology, no mention of this correction.';
@@ -681,10 +679,13 @@ export async function runTurn(given: TurnRequest, emit: Emit, opts: { model?: st
       languageRetries++;
       return 'Say exactly that again in this language and script, changing nothing else.';
     }
-    if (state === req.state && !claimChecked && (CLAIM.test(text) || (numbersIn(req.text).length > 0 && RECEIVED.test(text)))) {
+    // She named a figure and got words back with no tool behind them: an amount may have been heard and not kept,
+    // however it was worded. One look settles it.
+    const unkept = !calls.length && [...numbersIn(req.text), ...spokenNumbers(req.text)].some((n) => n >= 10);
+    if (state === req.state && !claimChecked && (CLAIM.test(text) || unkept)) {
       claimChecked = true;
       guardRewrites++;
-      return 'She will hear that something was saved, but no tool saved anything in this turn. If she gave you something to keep, call the tool for it now, then reply. If not, reply without saying it was saved. If you only told her what is already in her book, repeat your reply.';
+      return 'No tool saved anything in this turn, and she may think it was. If her message gave you something to keep (money received, a job, a price, a detail), call the tool for it now, then reply. If not, reply without saying it was saved. If you need a detail from her first, or only told her what is already in her book, repeat your reply.';
     }
     const missing = unsupported(text);
     if (missing.length) {

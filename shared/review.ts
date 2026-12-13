@@ -40,6 +40,12 @@ export function corrects(text: string): boolean {
 const FIX = /(?:\S\s+(?:nahi|nahin|नहीं|नही)\s*[,;]|\b(?:galat|wrong|instead|actually|badal (?:do|dijiye|dena)|change (?:it|that|karo|kar do))\b|गलत|ग़लत|बदल (?:दो|दीजिए|देना)|\d[\d,]*\s*(?:ka|ki|ke|rupaye|rupees|का|की|के|रुपये|रुपए)?\s*(?:tha|thi|the|था|थी|थे)(?=$|[\s,.!।]))/iu;
 const BUT = /\b(?:but|lekin|magar|balki|par|except)\b|लेकिन|मगर|बल्कि|पर\s/iu;
 
+/** "Ruko, ek minute": she wants a moment, and has neither agreed nor moved on. */
+export function waits(text: string): boolean {
+  const said = text.trim().replace(/[.!।,?]+/gu, ' ').trim();
+  return said.split(/\s+/).length <= 5 && /^(?:(?:arre|are|haan|ji|accha|acha|zara|अरे|हाँ|जी|अच्छा|ज़रा|जरा)\s+)*(?:ruko|rukiye|ruk jao|ek min(?:ute?|at)|ek second|wait|hold on|one (?:minute|second|sec)|just a (?:minute|second)|रुको|रुकिए|रुक जाओ|एक मिनट|एक सेकंड|थांबा|ઊભા રહો|ਰੁਕੋ|காத்திருங்கள்|ஒரு நிமிடம்|ఒక్క నిమిషం|ఆగండి)(?:\s+(?:ruko|rukiye|ek|minute|minat|please|na|ji|zara|रुको|रुकिए|एक|मिनट|ज़रा|जरा|जी|ना))*$/iu.test(said);
+}
+
 /** What may be saved without reading it back: who she is, and a name added to her list. Easy to see, easy to change, no money in it. */
 export function needsNoCheck(before: State, after: State): boolean {
   const { profile: was, customers: had = [], ...restBefore } = before;
@@ -76,9 +82,13 @@ export function readback(before: State, after: State, lang: Lang): string {
   }
   const p = after.profile;
   if (p && canonical(before.profile) !== canonical(p)) {
-    rows.push([profileSentence(p, lang), p.upi && 'UPI ' + p.upi + stop, p.schedule && say[p.schedule], p.repeat && say.repeat,
-      p.voice && !p.assistant && fill(say.voice, { name: PERSONAL[lang][p.voice] }), p.tone && say[p.tone],
-      p.hourlyRate && fill(say.rate, { amt: '₹' + p.hourlyRate })].filter(Boolean).join(' '));
+    // Only what is new is read back: a fresh profile's defaults (her hours, how Asha speaks) are nothing she said.
+    const was = before.profile;
+    const new_ = <K extends keyof typeof p>(k: K) => !!was && was[k] !== p[k] && p[k];
+    rows.push([was && was.name === p.name && was.town === p.town && was.work === p.work && was.assistant === p.assistant ? '' : profileSentence({ ...p, assistant: new_('assistant') ? p.assistant : undefined }, lang),
+      p.upi && p.upi !== was?.upi && 'UPI ' + p.upi + stop, new_('schedule') && p.schedule && say[p.schedule], new_('repeat') && say.repeat,
+      new_('voice') && p.voice && !p.assistant && fill(say.voice, { name: PERSONAL[lang][p.voice] }), new_('tone') && p.tone && say[p.tone],
+      p.hourlyRate && p.hourlyRate !== was?.hourlyRate && fill(say.rate, { amt: '₹' + p.hourlyRate })].filter(Boolean).join(' '));
   }
   const items = new Map(before.items.map(i => [i.id, i]));
   for (const item of after.items) {
@@ -125,13 +135,29 @@ export function readback(before: State, after: State, lang: Lang): string {
       continue;
     }
     const paidNow = fresh.filter(e => e.orderId === o.id && e.kind === 'in' && !entries.has(e.id));
-    if (old && paidNow.length && plain === (old.status === 'open' && !old.estimate && !old.ready && !old.fulfilled && !old.advanceKept && !old.refundDue && !old.note)
+    const replaced = before.ledger.some(e => e.orderId === o.id && e.kind === 'in' && !after.ledger.some(x => canonical(x) === canonical(e)));
+    if (old && paidNow.length && !replaced && plain === (old.status === 'open' && !old.estimate && !old.ready && !old.fulfilled && !old.advanceKept && !old.refundDue && !old.note)
       && old.total === o.total && old.due === o.due && old.status === o.status) {
       // Money in against a job she already had: each part with how it came, the sum, and where that leaves her.
       const sum = paidNow.reduce((n, e) => n + e.amount, 0);
       const parts = listOf(paidNow.map(e => [money(e.amount), methodLabel(e.method, lang)].filter(Boolean).join(' ')), lang);
       rows.push((paidNow.length > 1 ? fill(sp.pay, { parts, sum: indian(sum) }) : fill(sp.got, { parts })) + ' ' + (left ? fill(sp.due, { who: o.customer, left: indian(left) }) : fill(sp.clear, { who: o.customer })));
       for (const e of paidNow) told.add(e.id);
+      continue;
+    }
+    const same = old && old.total === o.total && old.due === o.due && old.time === o.time && old.qty === o.qty && old.note === o.note;
+    const settle = left ? fill(sp.due, { who: o.customer, left: indian(left) }) : fill(sp.clear, { who: o.customer });
+    // One payment put right: the old sum, the new one, and where that leaves them.
+    const wrong = before.ledger.filter(e => e.orderId === o.id && e.kind === 'in' && !after.ledger.some(x => canonical(x) === canonical(e)));
+    const right = fresh.filter(e => e.orderId === o.id && e.kind === 'in');
+    if (same && old.status === o.status && wrong.length === 1 && right.length === 1) {
+      const way = wrong[0].amount === right[0].amount || wrong[0].method !== right[0].method ? ' ' + (methodLabel(right[0].method, lang) ?? '') : '';
+      rows.push(fill(sp.fixed, { who: o.customer, old: indian(wrong[0].amount), new: indian(right[0].amount) + way.trimEnd() }) + ' ' + settle);
+      told.add(wrong[0].id); told.add(right[0].id);
+      continue;
+    }
+    if (same && old.status === 'open' && o.status === 'delivered' && old.paid === o.paid && !o.estimate && !o.refundDue) {
+      rows.push(fill(sp.given, { who: o.customer, item: o.item }) + ' ' + settle);
       continue;
     }
     const head = fill(say.order, { who: o.customer, qty: o.qty, item: o.item, day: formatDay(o.due, lang) });
@@ -145,7 +171,7 @@ export function readback(before: State, after: State, lang: Lang): string {
     if (!old) for (const e of fresh) if (e.orderId === o.id && e.kind === 'in' && e.amount === o.paid) told.add(e.id);
   }
   for (const e of before.ledger) {
-    if (!retained.has(e.id)) rows.push([r.remove, e.note, '₹' + e.amount].join(' '));
+    if (!retained.has(e.id) && !told.has(e.id)) rows.push([r.remove, e.note, '₹' + e.amount].join(' '));
   }
   for (const e of fresh) {
     if (told.has(e.id)) continue;

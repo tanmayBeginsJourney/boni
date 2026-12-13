@@ -2,6 +2,7 @@
 // shop. Each chat wanders, skips the "is that right?" and repeats itself, as people do. Needs ANTHROPIC_API_KEY.
 //   npm run eval:newuser            every chat three times
 //   npm run eval:newuser -- 5 ashish   one chat, five times (add "show" to print the talk)
+// BONI_URL=https://... sends the turns to a running site instead of this copy of the server.
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,11 +69,11 @@ function pinDay() {
 
 async function run(name: string, chat: Chat, show: boolean) {
   // One browser per process would share the store, so each run gets its own copy of the modules.
-  const db = new Map<string, string>([['saathi_lang', chat.lang ?? 'hl']]);
+  const db = new Map<string, string>([['saathi_language', chat.lang ?? 'hl']]);
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => db.get(k) ?? null, setItem: (k: string, v: string) => void db.set(k, v), removeItem: (k: string) => void db.delete(k) } });
   const { app } = await import('../server/app.js');
   const real = globalThis.fetch;
-  globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) => (typeof url === 'string' && url.startsWith('/api/') ? app.request(url, init) : real(url, init))) as typeof fetch;
+  globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) => (typeof url === 'string' && url.startsWith('/api/') ? (process.env.BONI_URL ? real(process.env.BONI_URL + url, init) : app.request(url, init)) : real(url, init))) as typeof fetch;
   const { createServer } = await import('vite');
   const vite = await createServer({ cacheDir: join(tmpdir(), `boni-chat-${process.pid}`), server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'silent', optimizeDeps: { noDiscovery: true } });
   const store = (await vite.ssrLoadModule('/src/store.ts')) as typeof import('../web/src/store.js');
