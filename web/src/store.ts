@@ -1,9 +1,9 @@
 // One small store for the whole app: her shop, what Saathi last said, the card on screen, and what the app is doing.
 import {assistant,display} from './boni';
 import { useSyncExternalStore } from 'react';
-import { EMPTY_STATE, LANGS } from '../../shared/types.js';
-import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, State, ToolName, TurnRequest } from '../../shared/types.js';
-import { seedShop } from '../../shared/seed.js';
+import { DEFAULT_LANG, EMPTY_STATE, LANGS } from '../../shared/types.js';
+import type { Card, CardOf, Chip, Lang, Photo, PosterImageRequest, Profile, State, ToolName, TurnRequest } from '../../shared/types.js';
+import { SHOPS, seedShop, type Shop } from '../../shared/seed.js';
 import { line, fallbackLine } from '../../shared/lines.js';
 import { changes, describeActivity, type Activity } from '../../shared/activity.js';
 import { decision, readback } from '../../shared/review.js';
@@ -27,6 +27,8 @@ export type Pending = { blob: Blob; photo: Photo };
 export type Art = Blob | 'wait' | 'none';
 
 export type Store = {
+  /** The opening screen is done: shown until she sets herself up, loads a demo shop or skips. */
+  setup: boolean;
   contact: {assistant?:string;voice?:'male'|'female'};
   notices: Notice[];
   thread: (TurnRequest['history'][number] & { day?:string; time?:string; eventId?:number; image?: Blob; poster?: CardOf<'poster'>; card?: Card; via?:Via; duration?:number })[];
@@ -63,10 +65,13 @@ export type Store = {
 };
 
 const STATE_KEY = 'saathi_state';
-const LANG_KEY = 'saathi_lang';
+// A new key: the old one held 'hi' for what was really Hinglish, now its own choice ('hl').
+const LANG_KEY = 'saathi_language';
+const OLD_LANG_KEY = 'saathi_lang';
 const SPEAKER_KEY = 'saathi_speaker';
 const THEME_KEY = 'saathi_theme';
 const SEEN_KEY = 'saathi_seen';
+const SETUP_KEY = 'saathi_setup';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -103,7 +108,9 @@ function loadState(): { data: State; activity: Activity[]; undoState?: State } {
 
 function loadLang(): Lang {
   const saved = read(LANG_KEY) as Lang | null;
-  return saved && LANGS.includes(saved) ? saved : 'hi';
+  if (saved && LANGS.includes(saved)) return saved;
+  const old = read(OLD_LANG_KEY) as Lang | null;
+  return old && old !== 'hi' && LANGS.includes(old) ? old : DEFAULT_LANG;
 }
 
 function loadSeen(): Record<string, string> {
@@ -132,6 +139,7 @@ const firstTheme: Theme = read(THEME_KEY) === 'dark' ? 'dark' : 'light';
 applyTheme(firstTheme);
 
 let S: Store = {
+  setup: read(SETUP_KEY) === '1' || !!firstData.data.profile,
   contact: loadContact(),
   notices: [],
   thread: [],
@@ -283,12 +291,16 @@ export function setLang(lang: Lang): void {
   write(LANG_KEY, lang);
   // An untouched demo shop follows the language, so its names and items are never left in the old script.
   const today = localDay();
-  const same = (a: State, b: State) => JSON.stringify(a) === JSON.stringify(b);
-  const which = (['sunita', 'rita'] as const).find((w) => {
+  // The voice and name she chose are hers, not the shop's: they do not make a demo shop "touched".
+  const plain = (d: State) => JSON.stringify({ ...d, profile: d.profile && { ...d.profile, voice: undefined, assistant: undefined } });
+  const same = (a: State, b: State) => plain(a) === plain(b);
+  const which = SHOPS.find((w) => {
     try { return same(S.data, seedShop(w, today, S.lang)); } catch { return false; }
   });
   if (S.practice && which) {
-    const data = seedShop(which, today, lang);
+    const seeded = seedShop(which, today, lang);
+    const p = S.data.profile;
+    const data = { ...seeded, profile: seeded.profile && { ...seeded.profile, ...(p?.voice ? { voice: p.voice } : {}), ...(p?.assistant ? { assistant: p.assistant } : {}) } };
     if (!persist(data)) { storageError(); return; }
     const seen = saveData(data);
     set({ lang, data, seen, thread: [], modelHistory: [], activity: [], currentImage: undefined, undoState: undefined, share: null, view: null, line: null, me: null, chips: [] });
@@ -378,16 +390,70 @@ function resetThread(data: State, practice = false, restore?: ReturnType<typeof 
 }
 
 /** Loads a demo shop in the browser. False when it could not be built. */
-export function loadShop(which: 'sunita' | 'rita'): boolean {
+export function loadShop(which: Shop): boolean {
   if (S.busy) return false;
   try {
     // The third argument (the language of the seed data) is optional on the shared side.
-    const seed = seedShop as (which: 'sunita' | 'rita', today: string, lang?: Lang) => State;
-    return resetThread(seed(which, localDay(), S.lang), true);
+    const seed = seedShop as (which: Shop, today: string, lang?: Lang) => State;
+    const data = seed(which, localDay(), S.lang);
+    // The voice and name chosen on the opening screen carry into the demo shop.
+    const { voice, assistant } = S.contact;
+    if (data.profile && (voice || assistant)) data.profile = { ...data.profile, ...(voice ? { voice } : {}), ...(assistant ? { assistant } : {}) };
+    return resetThread(data, true);
   } catch {
     setNote('turn');
     return false;
   }
+}
+
+// ---- the opening screen ----
+
+/** The opening screen is finished: from now on the app opens straight into the chat. */
+export function finishSetup(): void {
+  write(SETUP_KEY, '1');
+  set({ setup: true });
+}
+
+/** Her own book, started from the opening screen with who she is and how her assistant sounds. */
+export function startShop(profile: Profile): boolean {
+  if (S.busy) return false;
+  const { voice, assistant } = S.contact;
+  const own: Profile = { ...(voice ? { voice } : {}), ...(assistant ? { assistant } : {}), ...profile, started: localDay() };
+  if (!resetThread({ ...EMPTY_STATE, profile: own })) return false;
+  finishSetup();
+  return true;
+}
+
+/** A demo shop straight from the opening screen. */
+export function startDemo(which: Shop): boolean {
+  if (!loadShop(which)) return false;
+  finishSetup();
+  return true;
+}
+
+/**
+ * For testing: forget everything this browser holds for Saathi (book, chat, language, assistant,
+ * PIN, settings) and reload to the opening screen, like logging out.
+ */
+export async function resetEverything(): Promise<void> {
+  quiet();
+  discard();
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('saathi')) localStorage.removeItem(key);
+  } catch { /* blocked storage: nothing to clear */ }
+  try { sessionStorage.clear(); } catch { /* same */ }
+  try { (await db)?.close(); } catch { /* never opened */ }
+  db = undefined;
+  if (typeof indexedDB !== 'undefined') {
+    await new Promise<void>((done) => {
+      try {
+        const q = indexedDB.deleteDatabase('saathi-chat');
+        q.onsuccess = q.onerror = q.onblocked = () => done();
+      } catch { done(); }
+      setTimeout(done, 1500);
+    });
+  }
+  location.reload();
 }
 
 export function clearAll(): void {
@@ -724,7 +790,7 @@ export async function send(raw: string, via: Via, duration?:number,clip?:Blob): 
     const created=result.state.orders.filter(o=>!req.state.orders.some(prev=>prev.id===o.id));
     if(created.length===1 && /make\s*up|मेकअप/i.test(text) && !/meh[ae]?ndi|henna|मेहं?दी/i.test(text)
       && /meh[ae]?ndi|henna|मेहं?दी/i.test(created[0].item) && !/make\s*up|मेकअप/i.test(created[0].item)){
-      const explain=lang==='hi'?'Aapne makeup bola tha. Mehndi save nahi ki. Makeup ka daam aur waqt phir se boliye.':'You said makeup. I didn’t save the mehndi booking. Please repeat the makeup price and time.';
+      const explain=lang==='hl'?'Aapne makeup bola tha. Mehndi save nahi ki. Makeup ka daam aur waqt phir se boliye.':lang==='hi'?'आपने श्रृंगार कहा था। मेहंदी नहीं लिखी। श्रृंगार का दाम और समय फिर से बोलिए।':'You said makeup. I didn’t save the mehndi booking. Please repeat the makeup price and time.';
       remember(text,explain,attachment?.blob);
       set({pending:attachment});
       reply(explain);

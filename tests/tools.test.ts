@@ -121,17 +121,19 @@ describe('tools', () => {
   });
 
   it('refuses an overlapping appointment and names the other customer', () => {
-    const s = rita(); // कविता, फेशियल, Friday 14:00, one hour
-    const clash = run('add_order', s, { customer: 'पूजा', item: 'फेशियल', day: 'fri', time: '14:30' });
-    expect(String(clash.result.error)).toContain('कविता');
-    expect(clash.errorLine).toContain('कविता');
+    // The demo: Pooja ji's dulhan mehndi, Saturday 5 pm, takes four hours from the rate card.
+    const booked = run('add_order', rita(), { customer: 'पूजा', item: 'दुल्हन मेहंदी', day: 'sat', time: '17:00', advance: 500 });
+    expect(booked.result.error).toBeUndefined();
+    expect(booked.state.orders.at(-1)).toMatchObject({ due: '2026-12-05', time: '17:00', hours: 4, total: 2000, paid: 500 });
+    const s = booked.state;
+    const clash = run('add_order', s, { customer: 'नेहा', item: 'फेशियल', day: 'sat', time: '18:00' });
+    expect(String(clash.result.error)).toContain('पूजा');
+    expect(clash.errorLine).toContain('पूजा');
     expect(clash.state).toBe(s);
-    // A four-hour bridal booking from 11:00 runs into the 14:00 facial.
-    const long = run('add_order', s, { customer: 'पूजा', item: 'दुल्हन मेहंदी', day: 'fri', time: '11:00' });
-    expect(String(long.result.error)).toContain('कविता');
-    const fine = run('add_order', s, { customer: 'पूजा', item: 'फेशियल', day: 'fri', time: '15:00' });
+    expect(String(run('add_order', s, { customer: 'नेहा', item: 'फेशियल', day: 'sat', time: '20:30' }).result.error)).toContain('पूजा');
+    const fine = run('add_order', s, { customer: 'नेहा', item: 'फेशियल', day: 'sat', time: '21:00' });
     expect(fine.result.error).toBeUndefined();
-    expect(fine.state.orders.at(-1)).toMatchObject({ time: '15:00', hours: 1, total: 300, due: '2026-12-04' });
+    expect(fine.state.orders.at(-1)).toMatchObject({ time: '21:00', hours: 1, total: 300, due: '2026-12-05' });
   });
 
   it('refuses a payment over the balance and states the balance', () => {

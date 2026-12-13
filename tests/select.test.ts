@@ -33,11 +33,12 @@ describe('select on the seed', () => {
     const early = seedShop('sunita', '2026-12-02');
     expect(monthTotals(early, '2026-12-02').out).toBe(1200);
   });
-  it('seeds the service shop with a Friday appointment', () => {
+  it('seeds the parlour with Kavita ji owing ₹2,000 for last week', () => {
     const r = seedShop('rita', TODAY);
     expect(r.profile?.kind).toBe('service');
     expect(r.items.map((i) => i.price)).toEqual([30, 30, 300, 2000]);
-    expect(r.orders[0]).toMatchObject({ customer: 'कविता', due: '2026-12-04', time: '14:00', total: 300, paid: 0 });
+    expect(r.items[3].sheet?.hours).toBe(4);
+    expect(r.orders[0]).toMatchObject({ customer: 'कविता', item: 'दुल्हन मेकअप', due: '2026-11-23', total: 2000, paid: 0, status: 'delivered' });
     expect(insights(r, TODAY)).toEqual([]);
   });
   it('groups customers by name, trimmed and case-insensitive, and ignores cancelled orders', () => {

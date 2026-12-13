@@ -1,11 +1,12 @@
 // Chip labels and reply lines in seven languages, used by the no-key rule parser, tool errors
 // and as the last resort when a model reply cannot be used. With a key, Claude writes replies itself.
 // A line may have variants; `seed` (her words) picks one, so the same sentence is not heard twice running.
-import type { Card, Chip, Lang } from './types.js';
+import type { BaseLang, Card, Chip, Lang } from './types.js';
+import { baseLang, withHl } from './types.js';
 import { BUSINESS, money } from './strings.js';
 import { formatDay } from './dates.js';
 
-type L7 = Record<Lang, string>;
+type L7 = Record<BaseLang, string>;
 
 export const CHIP_LABELS = {
   new_order: { hi: 'नया ऑर्डर', en: 'New order', mr: 'नवीन ऑर्डर', gu: 'નવો ઓર્ડર', pa: 'ਨਵਾਂ ਆਰਡਰ', ta: 'புதிய ஆர்டர்', te: 'కొత్త ఆర్డర్' },
@@ -28,7 +29,7 @@ export type ChipKey = keyof typeof CHIP_LABELS;
 
 /** A chip in her language. With `arg` (an item or a customer) the tap sends "label: arg". */
 export function chip(key: ChipKey, lang: Lang, arg?: string): Chip {
-  const label = CHIP_LABELS[key][lang] ?? CHIP_LABELS[key].en;
+  const label = CHIP_LABELS[key][baseLang(lang)] ?? CHIP_LABELS[key].en;
   return arg ? { label, say: `${label}: ${arg}` } : { label };
 }
 
@@ -524,7 +525,7 @@ const TE: Table = {
   err_no_undo: 'వెనక్కి తీసుకోవడానికి ఏమీ లేదు.',
 };
 
-const LINES: Record<Lang, Table> = { hi: HI, en: EN, mr: MR, gu: GU, pa: PA, ta: TA, te: TE };
+const LINES: Record<Lang, Table> = withHl({ hi: HI, en: EN, mr: MR, gu: GU, pa: PA, ta: TA, te: TE });
 
 type Vars = Record<string, string | number | undefined>;
 

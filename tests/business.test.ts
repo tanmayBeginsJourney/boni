@@ -158,3 +158,31 @@ it('preserves pauses, invoices and payments after HTTP state validation',()=>{
   expect(parseTurnRequest({...ctx,text:'show',via:'voice',history:[],state:c})?.state).toEqual(c);
 });
 
+
+describe('the Boni demo shops', () => {
+  const TODAY = '2026-11-30'; // a Monday
+  const ctx = { today: TODAY, now: '10:00', lang: 'hl' as const };
+  it('greets the tailor with Sharma ji, two days out, and nothing else', async () => {
+    const { seedShop } = await import('../shared/seed.js');
+    const list = notices(seedShop('rekha', TODAY), TODAY, '08:00', 'hl');
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain('शर्मा जी');
+    expect(list[0].text).toContain('₹500');
+  });
+  it('settles Kavita ji with 500 cash and 1500 by UPI', async () => {
+    const { seedShop } = await import('../shared/seed.js');
+    const first = runTool('record_payment', seedShop('rita', TODAY), { customer: 'कविता', amount: 500, method: 'cash' }, ctx);
+    const second = runTool('record_payment', first.state, { customer: 'कविता', amount: 1500, method: 'upi' }, ctx);
+    expect(second.result.error).toBeUndefined();
+    expect(balanceOf(second.state.orders[0])).toBe(0);
+    expect(monthTotals(second.state, TODAY).in).toBe(2000);
+    expect(runTool('record_payment', seedShop('rita', TODAY), { customer: 'कविता', amount: 3000 }, ctx).result.error).toBeDefined();
+  });
+  it('charges a weekly fee from the fee table once a job is written this week', async () => {
+    const { seedShop } = await import('../shared/seed.js');
+    const shop = seedShop('rekha', TODAY);
+    expect(weekly(shop, TODAY).fee).toBe(0);
+    const added = runTool('add_order', shop, { customer: 'मीना', item: 'सूट', day: 'sat', total: 800, advance: 300 }, ctx);
+    expect(weekly(added.state, TODAY)).toMatchObject({ jobs: 1, fee: 10 });
+  });
+});

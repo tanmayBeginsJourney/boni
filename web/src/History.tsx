@@ -13,6 +13,7 @@ import type { Ctx } from './cards';
 import {
   clearAll,
   loadShop,
+  resetEverything,
   openCard,
   setLang,
   setSpeaker,
@@ -24,7 +25,7 @@ import {
 
 
 import {ArrowLeft,Search,ChevronRight,Settings,Volume2} from 'lucide-react';
-import {assistant,display,person,when,hour,cash} from './boni';
+import {assistant,display,person,when,hour,cash,hx,tri} from './boni';
 import {Grid} from './MessageCard';
 import {balanceOf,customersCard,todayCard} from '../../shared/select.js';
 import {methodLabel} from '../../shared/strings.js';
@@ -43,7 +44,8 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange(
 export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void;search():void}){
   const {lang,data,today}=st,{s,u}=ctx,p=data.profile,profile=p;
   const [askClear,setAskClear]=useState(false);
-  const name=display(assistant(p,st.contact),lang),hi=lang==='hi';
+  const name=display(assistant(p,st.contact),lang),hi=lang==='hl';
+  const tabName=(v:string)=>hx(lang,v,v);
   const t=(v:string)=>display(v,lang,name);
   const who=(v:string)=>t(person(v,lang,p));
   const tailor=/tailor|silai|boutique|stitch|suit|blouse|सिलाई|दर्जी/i.test(p?.work??'')||data.customers?.some(c=>c.fields.some(f=>/waist|kamar|chest|seena|कमर|सीना/i.test(f.label)));
@@ -64,19 +66,19 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
     return action?<button className="ba-rowi" onClick={action}>{content}</button>:<div className="ba-rowi">{content}</div>
   }
   function amount(n:number,tag?:boolean){
-    return <><span className="ba-amt">{cash(n)}</span>{tag!=null&&<span className={'bn-chip bn-chip--'+(tag?'due':'paid')}>{tag?(hi?'baaki':'due'):(hi?'mil gaya':'paid')}</span>}</>
+    return <><span className="ba-amt">{cash(n)}</span>{tag!=null&&<span className={'bn-chip bn-chip--'+(tag?'due':'paid')}>{tag?hx(lang,'baaki','due'):hx(lang,'mil gaya','paid')}</span>}</>
   }
   const openJob=(o:Order)=>()=>pick({kind:'order',order:o,balance:balanceOf(o)});
   const jobs=todayCard(data,today);
   const work=[...jobs.due,...jobs.upcoming,...data.orders.filter(o=>o.status==='open'&&o.due>addDays(today,7)).sort((a,b)=>a.due.localeCompare(b.due))];
   const next=work.find(o=>o.due>today||o.due===today&&(!o.time||o.time>=new Date().toTimeString().slice(0,5)))??work[0];
   const timeline=data.ledger.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date)).filter(e=>e.kind==='in');
-  const empty=<p className="ba-rowi">{hi?'Abhi kuch nahi hai.':'Nothing here yet.'}</p>;
+  const empty=<p className="ba-rowi">{hx(lang,'Abhi kuch nahi hai.','Nothing here yet.')}</p>;
   return <div className="bn-root shell book">
     <header className="bn-header"><button className="bn-iconbtn" aria-label="Back" onClick={onClose}><ArrowLeft/></button>
-      <div className="bn-header__text"><div className="bn-header__name">Hisaab</div><div className="bn-header__status">{t([p?.name,p?.work].filter(Boolean).join(' '))}</div></div>
+      <div className="bn-header__text"><div className="bn-header__name">{tabName('Hisaab')}</div><div className="bn-header__status">{t([p?.name,p?.work].filter(Boolean).join(' '))}</div></div>
       <button className="bn-iconbtn" aria-label="Search" onClick={search}><Search/></button></header>
-    <nav className="ba-tabs">{tabs.map((v,i)=><button className={'ba-tab'+(i===tab?' is-on':'')} key={v} aria-pressed={i===tab} onClick={e=>{choose(i);e.currentTarget.scrollIntoView({inline:'nearest',block:'nearest'})}}>{v==='Settings'?<Settings aria-label="Settings"/>:v}</button>)}</nav>
+    <nav className="ba-tabs">{tabs.map((v,i)=><button className={'ba-tab'+(i===tab?' is-on':'')} key={v} aria-pressed={i===tab} onClick={e=>{choose(i);e.currentTarget.scrollIntoView({inline:'nearest',block:'nearest'})}}>{v==='Settings'?<Settings aria-label="Settings"/>:tabName(v)}</button>)}</nav>
     <div className="ba-info" ref={list}>
       {tab===0&&<>
         <button className="ba-block" onClick={()=>pick(ledgerCard(data,today))}>
@@ -96,7 +98,7 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
         })}
       </>}
       {tab===1&&<>
-        {next?<div className="ba-block"><div className="ba-lab">{hi?'Agli':'Next'} {current}</div><div className="ba-big">{when(next.due,lang,today).split(',')[0]} {next.time&&hour(next.time,lang)}, {who(next.customer)}</div><span className="ba-sub">{t(next.item)}</span></div>:empty}
+        {next?<div className="ba-block"><div className="ba-lab">{hx(lang,'Agli','Next')} {tabName(current)}</div><div className="ba-big">{when(next.due,lang,today).split(',')[0]} {next.time&&hour(next.time,lang)}, {who(next.customer)}</div><span className="ba-sub">{t(next.item)}</span></div>:empty}
         {work.map((o,i)=><div key={o.due+'/'+o.id}>
           {o.due!==work[i-1]?.due&&<div className="ba-sec">{when(o.due,lang,today)}</div>}
           {item(who(o.customer),o.item,o.planId?<ChevronRight/>:amount(balanceOf(o)||o.total,balanceOf(o)?true:o.paid&&!balanceOf(o)?false:undefined),o.planId?()=>choose(tabs.indexOf('Customer')):openJob(o),o.time&&hour(o.time,lang))}
@@ -129,7 +131,7 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
               <span className="langs">
                 {LANGS.map((l) => (
                   <button type="button" className="pill" key={l} lang={l} aria-pressed={l === st.lang} onClick={() => setLang(l)}>
-                    {l==='hi'?'Hindi':STRINGS[l].name}
+                    {l==='hl'?'Hinglish':l==='hi'?'शुद्ध हिंदी':STRINGS[l].name}
                   </button>
                 ))}
               </span>
@@ -160,15 +162,19 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
             <button type="button" className="set-row" onClick={then(() => loadShop('rita'))}>
               {t(s.seeRita)}
             </button>
-            {st.practice&&<button className="set-row" disabled={st.busy||st.reviewing} onClick={then(nextMorning)}>{hi?'Agla din':'Next day'} · {st.today}</button>}
-            {st.practice ? (
+            <button type="button" className="set-row" onClick={then(() => loadShop('rekha'))}>
+              {t(s.seeRekha)}
+            </button>
+            {st.practice&&<button className="set-row" disabled={st.busy||st.reviewing} onClick={then(nextMorning)}>{hx(lang,'Agla din','Next day')} · {st.today}</button>}
+            {st.practice && (
               <button type="button" className="set-row" onClick={then(clearAll)}>{t(LEAVE_DEMO[st.lang])}</button>
-            ) : askClear ? (
+            )}
+            {askClear ? (
               <div className="set-row set-row--stack" role="alert">
-                <span>{t(s.clear.ask)}</span>
+                <span>{tri(lang,'Sab kuch mit jayega: khata, chat, bhasha, assistant, PIN. App shuru se khulega.','सब कुछ मिट जाएगा: खाता, बातचीत, भाषा, सहायक, पिन। ऐप शुरू से खुलेगा।','Everything on this phone goes: book, chat, language, assistant, PIN. The app opens from the start.')}</span>
                 <span className="confirm">
-                  <button type="button" className="quiet quiet--alert" onClick={then(clearAll)}>
-                    {t(s.clear.yes)}
+                  <button type="button" className="quiet quiet--alert" disabled={st.busy} onClick={() => void resetEverything()}>
+                    {tri(lang,'Haan, reset karo','हाँ, सब मिटाइए','Yes, reset')}
                   </button>
                   <button type="button" className="quiet" onClick={() => setAskClear(false)}>
                     {t(s.clear.no)}
@@ -177,15 +183,15 @@ export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void
               </div>
             ) : (
               <button type="button" className="set-row" onClick={() => setAskClear(true)}>
-                {hi?'Sab mitaayein':t(s.clear.label)}
+                {tri(lang,'Reset (testing) · sab saaf, shuru se','रीसेट (परीक्षण) · सब साफ़, शुरू से','Reset (testing) · clear all, start over')}
               </button>
             )}
             <button type="button" className="set-row" onClick={() => pick({ kind: 'help' })}>
               {t(s.whatCan)}
             </button>
             {st.brain === 'demo' ? <p className="label demo-note">{t(s.demo)}</p> : null}
-          </div>:<button className="ba-rowi" onClick={()=>st.speaking?quiet():replay(list.current?.innerText??current)} aria-label="Play"><Volume2/>{hi?'Suno':'Play'}</button>}
+          </div>:<button className="ba-rowi" onClick={()=>st.speaking?quiet():replay(list.current?.innerText??current)} aria-label="Play"><Volume2/>{hx(lang,'Suno','Play')}</button>}
     </div>
-    <button className="ba-hint" onClick={onClose}>{hi?'Kuch badalna ho toh '+name+' ko boliye':'To make changes, ask '+name}</button>
+    <button className="ba-hint" onClick={onClose}>{tri(lang,'Kuch badalna ho toh '+name+' ko boliye','कुछ बदलना हो तो '+name+' को बोलिए','To make changes, ask '+name)}</button>
   </div>
 }

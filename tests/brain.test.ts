@@ -208,8 +208,10 @@ describe('the rest of the parser', () => {
       tool: 'add_order',
       input: { customer: 'पूजा', item: 'फेशियल', day: 'fri', time: '15:00' },
     });
-    const clash = turn('पूजा, फेशियल, शुक्रवार दोपहर 2 बजे', rita);
-    expect(clash.trace.say).toContain('कविता');
+    const booked = turn('पूजा, फेशियल, शुक्रवार दोपहर 3 बजे', rita);
+    expect(booked.trace.wrote).toBe(true);
+    const clash = turn('नेहा, फेशियल, शुक्रवार दोपहर 3 बजे', booked.state);
+    expect(clash.trace.say).toContain('पूजा');
     expect(clash.trace.wrote).toBe(false);
   });
 

@@ -1,6 +1,7 @@
 // Every word on screen, one object per language, same keys.
 // {name}, {unit}, {amt}, {day}, {n} are filled in with fill().
-import type { Lang, ToolName } from './types.js';
+import type { BaseLang, Lang, ToolName } from './types.js';
+import { withHl } from './types.js';
 
 type Tools = Record<ToolName, string>;
 
@@ -23,6 +24,7 @@ export type Strings = {
   helloExample: string;
   seeSunita: string;
   seeRita: string;
+  seeRekha: string;
   greeting: string;
   costPer: string;
   piece: string;
@@ -116,6 +118,7 @@ const hi: Strings = {
   helloExample: 'मैं सुनीता, करनाल से। आम का अचार बनाती हूँ।',
   seeSunita: 'सुनीता की दुकान देखें',
   seeRita: 'रीता का पार्लर देखें',
+  seeRekha: 'रेखा की सिलाई देखें',
   greeting: 'नमस्ते {name} जी।',
   costPer: 'एक {unit} की लागत',
   piece: 'पीस',
@@ -203,6 +206,7 @@ const en: Strings = {
   helloExample: 'I am Sunita from Karnal. I make mango pickle.',
   seeSunita: "See Sunita's shop",
   seeRita: "See Rita's parlour",
+  seeRekha: "See Rekha's tailoring",
   greeting: 'Namaste {name} ji.',
   costPer: 'Cost of one {unit}',
   piece: 'piece',
@@ -290,6 +294,7 @@ const mr: Strings = {
   helloExample: 'मी सुनीता, करनालची. कैरीचं लोणचं बनवते.',
   seeSunita: 'सुनीताचं दुकान बघा',
   seeRita: 'रीताचं पार्लर बघा',
+  seeRekha: 'रेखाचं शिवणकाम बघा',
   greeting: 'नमस्कार {name} ताई.',
   costPer: 'एका {unit}चा खर्च',
   piece: 'नग',
@@ -377,6 +382,7 @@ const gu: Strings = {
   helloExample: 'હું સુનીતા, કરનાલથી. કેરીનું અથાણું બનાવું છું.',
   seeSunita: 'સુનીતાની દુકાન જુઓ',
   seeRita: 'રીતાનું પાર્લર જુઓ',
+  seeRekha: 'રેખાની સિલાઈ જુઓ',
   greeting: 'નમસ્તે {name}બેન.',
   costPer: 'એક {unit}નો ખર્ચ',
   piece: 'નંગ',
@@ -464,6 +470,7 @@ const pa: Strings = {
   helloExample: 'ਮੈਂ ਸੁਨੀਤਾ, ਕਰਨਾਲ ਤੋਂ। ਅੰਬ ਦਾ ਅਚਾਰ ਬਣਾਉਂਦੀ ਹਾਂ।',
   seeSunita: 'ਸੁਨੀਤਾ ਦੀ ਦੁਕਾਨ ਵੇਖੋ',
   seeRita: 'ਰੀਤਾ ਦਾ ਪਾਰਲਰ ਵੇਖੋ',
+  seeRekha: 'ਰੇਖਾ ਦੀ ਸਿਲਾਈ ਵੇਖੋ',
   greeting: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ {name} ਜੀ।',
   costPer: 'ਇੱਕ {unit} ਦੀ ਲਾਗਤ',
   piece: 'ਪੀਸ',
@@ -551,6 +558,7 @@ const ta: Strings = {
   helloExample: 'நான் சுனிதா, கர்னால். மாங்காய் ஊறுகாய் போடுறேன்.',
   seeSunita: 'சுனிதா கடையைப் பாருங்க',
   seeRita: 'ரீதா பார்லரைப் பாருங்க',
+  seeRekha: 'ரேகா தையல் கடையைப் பாருங்க',
   greeting: 'வணக்கம் {name} அக்கா.',
   costPer: 'ஒரு {unit} செலவு',
   piece: 'பீஸ்',
@@ -639,6 +647,7 @@ const te: Strings = {
   helloExample: 'నేను సునీత, కర్నాల్ నుంచి. మామిడి పచ్చడి పెడతాను.',
   seeSunita: 'సునీత దుకాణం చూడండి',
   seeRita: 'రీత పార్లర్ చూడండి',
+  seeRekha: 'రేఖ కుట్టుపని చూడండి',
   greeting: 'నమస్తే {name} గారూ.',
   costPer: 'ఒక {unit} ఖర్చు',
   piece: 'పీస్',
@@ -707,7 +716,7 @@ const te: Strings = {
   ),
 };
 
-export const STRINGS: Record<Lang, Strings> = { hi, en, mr, gu, pa, ta, te };
+export const STRINGS: Record<Lang, Strings> = withHl({ hi, en, mr, gu, pa, ta, te });
 
 /** ₹40, ₹1,20,000. Indian digit grouping, at most two decimals. */
 export function money(n: number): string {
@@ -754,7 +763,7 @@ export type Ui = {
   photoRemove: string;
 };
 
-export const UI: Record<Lang, Ui> = {
+export const UI: Record<Lang, Ui> = withHl({
   hi: {
     history: 'पिछला काम',
     monthSaved: 'इस महीने की बचत',
@@ -979,13 +988,13 @@ export const UI: Record<Lang, Ui> = {
     photoMaking: 'ఫోటో తయారవుతోంది',
     photoRemove: 'ఫోటో తీసేయండి',
   },
-};
+});
 
 function review(yes: string, no: string, ask: string, cancelled: string, failed: string, total: string, remove: string, replay: string, saved: string) {
   return { yes, no, ask, cancelled, failed, total, remove, replay, saved };
 }
 
-export const REVIEW = {
+export const REVIEW = withHl({
   en: review('Yes', 'No', 'Save this?', 'Nothing saved. Tell me what to change.', 'Couldn’t save. Check storage and reopen the app.', 'Total', 'Remove', 'Play again', 'Saved.'),
   hi: review('हाँ', 'नहीं', 'लिख लूँ?', 'नहीं लिखा। क्या बदलना है?', 'सेव नहीं हुआ। फ़ोन में जगह जाँचकर ऐप फिर खोलें।', 'कुल', 'हटाएँ', 'फिर सुनें', 'लिख लिया।'),
   mr: review('हो', 'नाही', 'नोंद करू का?', 'नोंद केली नाही. काय बदलायचं?', 'नोंद झाली नाही. जागा तपासून ॲप पुन्हा उघडा.', 'एकूण', 'काढा', 'पुन्हा ऐका', 'नोंद केली.'),
@@ -993,19 +1002,19 @@ export const REVIEW = {
   pa: review('ਹਾਂ', 'ਨਹੀਂ', 'ਲਿਖ ਲਵਾਂ?', 'ਨਹੀਂ ਲਿਖਿਆ। ਕੀ ਬਦਲਣਾ ਹੈ?', 'ਸੇਵ ਨਹੀਂ ਹੋਇਆ। ਜਗ੍ਹਾ ਵੇਖ ਕੇ ਐਪ ਮੁੜ ਖੋਲ੍ਹੋ।', 'ਕੁੱਲ', 'ਹਟਾਓ', 'ਫਿਰ ਸੁਣੋ', 'ਲਿਖ ਲਿਆ।'),
   ta: review('ஆம்', 'இல்லை', 'சேமிக்கவா?', 'சேமிக்கவில்லை. எதை மாற்ற வேண்டும்?', 'சேமிக்க முடியவில்லை. இடத்தைச் சரிபார்த்து மீண்டும் திறக்கவும்.', 'மொத்தம்', 'நீக்கு', 'மீண்டும் கேளுங்கள்', 'சேமித்தேன்.'),
   te: review('అవును', 'కాదు', 'రాసుకోనా?', 'రాయలేదు. ఏం మార్చాలి?', 'సేవ్ కాలేదు. ఖాళీ చూసి మళ్లీ యాప్ తెరవండి.', 'మొత్తం', 'తొలగించు', 'మళ్లీ వినండి', 'రాసుకున్నాను.'),
-} satisfies Record<Lang, ReturnType<typeof review>>;
+} satisfies Record<BaseLang, ReturnType<typeof review>>);
 
-export const CASH: Record<Lang, string> = { en: 'Cash', hi: 'नकद', mr: 'रोख', gu: 'રોકડ', pa: 'ਨਕਦ', ta: 'ரொக்கம்', te: 'నగదు' };
-export const LEAVE_DEMO: Record<Lang, string> = {
+export const CASH: Record<Lang, string> = withHl({ en: 'Cash', hi: 'नकद', mr: 'रोख', gu: 'રોકડ', pa: 'ਨਕਦ', ta: 'ரொக்கம்', te: 'నగదు' });
+export const LEAVE_DEMO: Record<Lang, string> = withHl({
   en: 'Exit demo · Return to my book', hi: 'डेमो बंद करें · मेरी बही', mr: 'डेमो बंद करा · माझी वही',
   gu: 'ડેમો બંધ કરો · મારી ચોપડી', pa: 'ਡੈਮੋ ਬੰਦ ਕਰੋ · ਮੇਰੀ ਬਹੀ', ta: 'மாதிரியை மூடு · என் கணக்கு', te: 'డెమో మూసి నా ఖాతాకు వెళ్ళు',
-};
+});
 
 export function methodLabel(method: 'cash' | 'upi' | undefined, lang: Lang) {
   return method === 'cash' ? CASH[lang] : method === 'upi' ? 'UPI' : '';
 }
 
-export const ACTIVITY = {
+export const ACTIVITY = withHl({
   en: { reversed: 'Reversed', log: 'Activity', details: 'Customer details', vision: 'I couldn’t read the photo. Please say what it contains.' },
   hi: { reversed: 'एंट्री वापस ली', log: 'बही में बदलाव', details: 'ग्राहक की जानकारी', vision: 'फ़ोटो पढ़ नहीं पाई। इसमें क्या लिखा है, बता दें?' },
   mr: { reversed: 'नोंद मागे घेतली', log: 'नोंदीतील बदल', details: 'ग्राहकाची माहिती', vision: 'फोटो वाचता आला नाही. काय लिहिलंय ते सांगाल?' },
@@ -1013,13 +1022,13 @@ export const ACTIVITY = {
   pa: { reversed: 'ਐਂਟਰੀ ਵਾਪਸ ਲਈ', log: 'ਬਦਲਾਅ', details: 'ਗਾਹਕ ਦੀ ਜਾਣਕਾਰੀ', vision: 'ਫੋਟੋ ਪੜ੍ਹ ਨਹੀਂ ਸਕੀ। ਕੀ ਲਿਖਿਆ ਹੈ ਦੱਸੋਗੇ?' },
   ta: { reversed: 'பதிவு திரும்பப் பெறப்பட்டது', log: 'மாற்றங்கள்', details: 'வாடிக்கையாளர் விவரங்கள்', vision: 'படத்தைப் படிக்க முடியவில்லை. என்ன எழுதியிருக்கிறது என்று சொல்ல முடியுமா?' },
   te: { reversed: 'నమోదు వెనక్కి తీసుకున్నాను', log: 'మార్పులు', details: 'కస్టమర్ వివరాలు', vision: 'ఫోటో చదవలేకపోయాను. ఏమి రాసి ఉందో చెబుతారా?' },
-} satisfies Record<Lang, { reversed: string; log: string; details: string; vision: string }>;
+} satisfies Record<BaseLang, { reversed: string; log: string; details: string; vision: string }>);
 
 function business(refund: string, progress: string, ready: string, estimate: string, repeat: string, pause: string, receipt: string, shopping: string, discount: string, until: string, priceCheck: string, later: string, ok: string, weekly: string, fee: string, call: string, end: string, assistant: string, kept: string, returned: string, settle: string, other: string, setup: string, reminder: string, check: string, slot: string, deadline: string) {
   return { refund, progress, ready, estimate, repeat, pause, receipt, shopping, discount, until, priceCheck, later, ok, weekly, fee, call, end, assistant, kept, returned, settle, other, setup, reminder, check, slot, deadline };
 }
 
-export const BUSINESS: Record<Lang, ReturnType<typeof business>> = {
+export const BUSINESS: Record<Lang, ReturnType<typeof business>> = withHl({
   en: business('Refund due','Delivered','Ready','Estimate','Monthly','Pause','Receipt','Shopping list','Offer','Until','Check this amount','Later','Got it','This week','Demo fee','Start call','End call','Assistant','Kept','Returned','Did you keep the advance or give it back?','Unspecified','Check your rates','Draft reminder','Check the name, date and amount.','Appointment','Deadline'),
   hi: business('वापस देना है','दिए','तैयार','अनुमान','हर महीने','रोकें','रसीद','खरीदारी की सूची','छूट','तक','रकम जाँच लें','बाद में','ठीक है','इस हफ़्ते','डेमो शुल्क','कॉल करें','कॉल बंद करें','सहायक','रखा','लौटाया','एडवांस रखा या लौटाया?','तरीका नहीं बताया','दाम जाँच लें','याद दिलाएँ','नाम, तारीख और रकम जाँच लें।','समय लेकर','तारीख तक'),
   mr: business('परत द्यायचे','दिले','तयार','अंदाज','दर महिना','थांबा','पावती','खरेदीची यादी','सवलत','पर्यंत','रक्कम तपासा','नंतर','ठीक आहे','या आठवड्यात','डेमो शुल्क','कॉल करा','कॉल बंद करा','सहायक','ठेवले','परत केले','आगाऊ रक्कम ठेवली की परत केली?','तपशील नाही','दर तपासा','आठवण करा','नाव, तारीख आणि रक्कम तपासा.','वेळ ठरवून','मुदत'),
@@ -1027,12 +1036,12 @@ export const BUSINESS: Record<Lang, ReturnType<typeof business>> = {
   pa: business('ਵਾਪਸ ਦੇਣੇ','ਦਿੱਤੇ','ਤਿਆਰ','ਅੰਦਾਜ਼ਾ','ਹਰ ਮਹੀਨੇ','ਰੋਕੋ','ਰਸੀਦ','ਖਰੀਦਦਾਰੀ ਸੂਚੀ','ਛੋਟ','ਤੱਕ','ਰਕਮ ਵੇਖੋ','ਬਾਅਦ ਵਿੱਚ','ਠੀਕ ਹੈ','ਇਸ ਹਫ਼ਤੇ','ਡੈਮੋ ਫੀਸ','ਕਾਲ ਕਰੋ','ਕਾਲ ਬੰਦ ਕਰੋ','ਸਹਾਇਕ','ਰੱਖਿਆ','ਵਾਪਸ ਕੀਤਾ','ਪੇਸ਼ਗੀ ਰੱਖੀ ਜਾਂ ਵਾਪਸ ਕੀਤੀ?','ਅਣਦੱਸਿਆ','ਰੇਟ ਵੇਖੋ','ਯਾਦ ਕਰਾਓ','ਨਾਮ, ਤਾਰੀਖ ਅਤੇ ਰਕਮ ਵੇਖੋ।','ਸਮਾਂ ਲੈ ਕੇ','ਮਿਆਦ'),
   ta: business('திருப்பித் தர வேண்டியது','கொடுத்தது','தயார்','மதிப்பீடு','மாதந்தோறும்','இடைநிறுத்து','ரசீது','வாங்க வேண்டியவை','தள்ளுபடி','வரை','தொகையைச் சரிபார்க்கவும்','பிறகு','சரி','இந்த வாரம்','மாதிரி கட்டணம்','அழைக்கவும்','அழைப்பை முடி','உதவியாளர்','வைத்தேன்','திருப்பினேன்','முன்பணத்தை வைத்தீர்களா திருப்பினீர்களா?','குறிப்பிடவில்லை','விலையைப் பாருங்கள்','நினைவூட்டு','பெயர், தேதி, தொகையைச் சரிபார்க்கவும்.','முன்பதிவு','கெடு'),
   te: business('తిరిగి ఇవ్వాలి','ఇచ్చినవి','సిద్ధం','అంచనా','ప్రతి నెల','ఆపండి','రసీదు','కొనాల్సినవి','తగ్గింపు','వరకు','మొత్తం చూడండి','తర్వాత','సరే','ఈ వారం','డెమో రుసుము','కాల్ చేయండి','కాల్ ముగించండి','సహాయకుడు','ఉంచాను','తిరిగి ఇచ్చాను','అడ్వాన్స్ ఉంచారా తిరిగి ఇచ్చారా?','తెలియదు','ధరలు చూడండి','గుర్తు చేయండి','పేరు, తేదీ, మొత్తం చూడండి.','అపాయింట్మెంట్','గడువు'),
-};
+});
 
 function personal(female:string,male:string,respectful:string,casual:string,intro:string,rate:string,batch:string,visit:string,monthly:string,upi:string,paid:string,choose:string,check:string) {
   return {female,male,respectful,casual,intro,rate,batch,visit,monthly,upi,paid,choose,check};
 }
-export const PERSONAL:Record<Lang,ReturnType<typeof personal>> = {
+export const PERSONAL:Record<Lang,ReturnType<typeof personal>> = withHl({
   en:personal('Asha','Ravi','Respectful','Casual','Hello, I’m {name}. Tell me your name, town and work.','What’s the first service and its rate?','What did your last batch cost and how many did you make?','What do you charge for a visit?','Who pays you monthly and how much?','Want your UPI QR on it? Tell me your UPI ID.','Demo only. No payment taken.','Which customer?','Please check'),
   hi:personal('आशा','रवि','आप','तुम','नमस्ते, मैं {name} हूँ। अपना नाम, शहर और काम बताइए।','पहली सेवा और उसका दाम बताइए।','पिछली बार कितने बने और कितना खर्च आया?','घर जाने का कितना लेती हैं?','हर महीने कौन कितना देता है?','क्यूआर लगाना है तो अपना यूपीआई आईडी बताइए।','सिर्फ़ डेमो है। कोई पैसे नहीं कटे।','कौन से ग्राहक?','ज़रा देखो'),
   mr:personal('आशा','रवी','तुम्ही','तू','नमस्कार, मी {name}. तुमचं नाव, शहर आणि काम सांगा.','पहिली सेवा आणि दर सांगा.','किती बनले आणि किती खर्च आला?','भेटीचे किती घेता?','दर महिन्याला कोण किती देते?','क्यूआरसाठी यूपीआय आयडी सांगा.','फक्त डेमो. पैसे घेतले नाहीत.','कोणते ग्राहक?','जरा पाहा'),
@@ -1040,9 +1049,9 @@ export const PERSONAL:Record<Lang,ReturnType<typeof personal>> = {
   pa:personal('ਆਸ਼ਾ','ਰਵੀ','ਤੁਸੀਂ','ਤੂੰ','ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ {name} ਹਾਂ। ਨਾਂ, ਸ਼ਹਿਰ ਤੇ ਕੰਮ ਦੱਸੋ।','ਪਹਿਲੀ ਸੇਵਾ ਤੇ ਰੇਟ ਦੱਸੋ।','ਕਿੰਨੇ ਬਣੇ ਤੇ ਕਿੰਨਾ ਖਰਚਾ ਆਇਆ?','ਫੇਰੀ ਦੇ ਕਿੰਨੇ ਲੈਂਦੇ ਹੋ?','ਹਰ ਮਹੀਨੇ ਕੌਣ ਕਿੰਨੇ ਦਿੰਦਾ ਹੈ?','ਕਿਊਆਰ ਲਈ ਯੂਪੀਆਈ ਆਈਡੀ ਦੱਸੋ।','ਸਿਰਫ਼ ਡੈਮੋ। ਪੈਸੇ ਨਹੀਂ ਲਏ।','ਕਿਹੜੇ ਗਾਹਕ?','ਜ਼ਰਾ ਦੇਖੋ'),
   ta:personal('ஆஷா','ரவி','மரியாதை','இயல்பு','வணக்கம், நான் {name}. பெயர், ஊர், தொழில் சொல்லுங்கள்.','முதல் சேவையும் விலையும் சொல்லுங்கள்.','எத்தனை செய்தீர்கள், செலவு எவ்வளவு?','வீட்டிற்கு வர எவ்வளவு?','மாதம் யார் எவ்வளவு தருகிறார்கள்?','க்யூஆருக்கு யூபிஐ ஐடி சொல்லுங்கள்.','மாதிரி மட்டும். பணம் எடுக்கவில்லை.','எந்த வாடிக்கையாளர்?','சரி பாருங்கள்'),
   te:personal('ఆశ','రవి','గౌరవంగా','సరదాగా','నమస్తే, నేను {name}. పేరు, ఊరు, పని చెప్పండి.','మొదటి సేవ, ధర చెప్పండి.','ఎన్ని చేశారు, ఖర్చు ఎంత?','ఇంటికి రావడానికి ఎంత?','నెలకు ఎవరు ఎంత ఇస్తారు?','క్యూఆర్ కోసం యూపీఐ ఐడీ చెప్పండి.','డెమో మాత్రమే. డబ్బు తీసుకోలేదు.','ఏ వినియోగదారు?','ఒకసారి చూడండి')
-};
+});
 
-export const OPTIONS: Record<Lang,{pay:string;lock:string;unlock:string;wrong:string;cost:string;again:string;demo:string;total:string}> = {
+export const OPTIONS: Record<Lang,{pay:string;lock:string;unlock:string;wrong:string;cost:string;again:string;demo:string;total:string}> = withHl({
  en:{pay:'Try payment',lock:'Screen lock · 6-digit PIN',unlock:'Unlock',wrong:'Check your PIN',cost:'Per visit',again:'Confirm PIN',demo:'Demo',total:'What is the new total?'},
  hi:{pay:'भुगतान आज़माएँ',lock:'स्क्रीन लॉक · 6 अंक का पिन',unlock:'खोलें',wrong:'पिन जाँचें',cost:'प्रति विज़िट',again:'पिन फिर लिखें',demo:'डेमो',total:'अब कुल कितना लेना है?'},
  mr:{pay:'पेमेंट पाहा',lock:'स्क्रीन लॉक · 6 अंकी पिन',unlock:'उघडा',wrong:'पिन तपासा',cost:'प्रति भेट',again:'पिन पुन्हा लिहा',demo:'डेमो',total:'आता एकूण किती घ्यायचे?'},
@@ -1050,4 +1059,4 @@ export const OPTIONS: Record<Lang,{pay:string;lock:string;unlock:string;wrong:st
  pa:{pay:'ਭੁਗਤਾਨ ਅਜ਼ਮਾਓ',lock:'ਸਕਰੀਨ ਲਾਕ · 6 ਅੰਕਾਂ ਦਾ ਪਿੰਨ',unlock:'ਖੋਲ੍ਹੋ',wrong:'ਪਿੰਨ ਜਾਂਚੋ',cost:'ਹਰ ਫੇਰੀ',again:'ਪਿੰਨ ਦੁਬਾਰਾ ਲਿਖੋ',demo:'ਡੈਮੋ',total:'ਹੁਣ ਕੁੱਲ ਕਿੰਨੇ ਲੈਣੇ ਹਨ?'},
  ta:{pay:'கட்டணத்தை முயலவும்',lock:'திரை பூட்டு · 6 இலக்க எண்',unlock:'திற',wrong:'எண்ணைச் சரிபார்க்கவும்',cost:'ஒரு வருகைக்கு',again:'மீண்டும் உள்ளிடவும்',demo:'மாதிரி',total:'இப்போது மொத்தம் எவ்வளவு?'},
  te:{pay:'చెల్లింపు ప్రయత్నించండి',lock:'స్క్రీన్ లాక్ · 6 అంకెల పిన్',unlock:'తెరవండి',wrong:'పిన్ తనిఖీ చేయండి',cost:'సందర్శనకు',again:'పిన్ మళ్ళీ ఇవ్వండి',demo:'డెమో',total:'ఇప్పుడు మొత్తం ఎంత తీసుకోవాలి?'}
-};
+});

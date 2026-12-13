@@ -11,6 +11,7 @@ const RADIUS = 44;
 const token=(name:string)=>typeof document==='undefined'?'':getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
 const BG=token('surface'), TEXT=token('text'), MUTED=token('text-muted'), LINE=token('line');
 const SCRIPT: Record<Lang, string> = {
+  hl: 'Anek Devanagari',
   hi: 'Anek Devanagari',
   mr: 'Anek Devanagari',
   en: 'Anek Latin',
