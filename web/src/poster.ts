@@ -63,7 +63,17 @@ function wrap(ctx: Ctx, text: string, maxW: number, maxLines: number): string[] 
   const words = text.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let cur = '';
-  for (const w of words) {
+  // A name with no spaces wider than the line is broken where it fills it, never run off the picture.
+  const pieces = words.flatMap((w) => {
+    if (ctx.measureText(w).width <= maxW) return [w];
+    const parts: string[] = [];
+    let part = '';
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(w)) {
+      if (part && ctx.measureText(part + segment).width > maxW) { parts.push(part); part = segment; } else part += segment;
+    }
+    return part ? [...parts, part] : parts;
+  });
+  for (const w of pieces) {
     const next = cur ? `${cur} ${w}` : w;
     if (cur && ctx.measureText(next).width > maxW) {
       lines.push(cur);
@@ -216,18 +226,19 @@ async function drawProduct(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, l
 
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  const title = fit(ctx, lang, card.title, 500, W - PAD * 2, 112, 72, 2);
+  const title = fit(ctx, lang, card.title, 500, W - PAD * 2, 112, 60, 3);
   const titleStep = title.size * 1.08;
 
   ctx.font = font(lang, 38, 400);
   const body: string[] = [];
-  for (const l of card.lines.slice(0, 2)) body.push(...wrap(ctx, l, textW, 1));
+  for (const l of card.lines.slice(0, 2)) body.push(...wrap(ctx, l, textW, 2));
   const hasPrice = typeof card.price === 'number';
 
   // Everything under the photo is measured first, so the frame takes what is left.
-  const under =
-    44 + title.lines.length * titleStep + body.length * 52 + (card.lineEn ? 48 : 0) + (hasPrice ? 150 : 0) + 110;
-  const frameH = Math.max(380, BOTTOM - under - PAD);
+  // The code to pay sits beside the lines and the price, always below the whole title.
+  const under = 44 + title.lines.length * titleStep
+    + Math.max(body.length * 52 + (card.lineEn ? 48 : 0) + (hasPrice ? 150 : 0) + 110, hasQr ? 44 + QR + 72 + 28 + MARK : 0);
+  const frameH = Math.max(300, BOTTOM - under - PAD);
   await drawFrame(ctx, PAD, PAD, W - PAD * 2, frameH, photo);
 
   let y = PAD + frameH + 44 + title.size * 0.86;
@@ -257,8 +268,8 @@ async function drawProduct(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, l
     const w = priceText(ctx, rupees(card.price as number), PAD - 4, y, 136);
     if (card.unit) {
       ctx.fillStyle = MUTED;
-      ctx.font = font(lang, 40, 400);
-      ctx.fillText(` / ${display(card.unit,lang)}`, PAD + w, y);
+      const unit = fit(ctx, lang, `/ ${display(card.unit,lang)}`, 400, Math.max(120, textW - w - 16), 40, 26, 3);
+      unit.lines.forEach((l, i) => ctx.fillText(l, PAD + w + 12, y - (unit.lines.length - 1 - i) * unit.size * 1.1));
     }
   }
 
@@ -272,20 +283,22 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
 
   // Her name is the header, in display size.
   ctx.fillStyle = TEXT;
-  const name = fit(ctx, lang, display(profile.name || card.title,lang), 500, W - PAD * 2, 124, 76);
-  ctx.fillText(name.lines[0] ?? '', PAD - 2, PAD + name.size * 0.9);
-  let y = PAD + name.size * 0.9 + 62;
+  const name = fit(ctx, lang, display(profile.name || card.title,lang), 500, W - PAD * 2, 124, 72, 2);
+  let y = PAD + name.size * 0.9;
+  name.lines.forEach((l, i) => ctx.fillText(l, PAD - 2, y + i * name.size * 1.05));
+  y += (name.lines.length - 1) * name.size * 1.05 + 62;
   ctx.fillStyle = MUTED;
-  const sub = fit(ctx, lang, display([profile.town, card.title || profile.work].filter(Boolean).join(', '),lang), 400, W - PAD * 2, 40, 28);
-  ctx.fillText(sub.lines[0] ?? '', PAD, y);
-  y += 44;
+  const sub = fit(ctx, lang, display([profile.town, card.title || profile.work].filter(Boolean).join(', '),lang), 400, W - PAD * 2, 40, 32, 2);
+  sub.lines.forEach((l, i) => ctx.fillText(l, PAD, y + i * sub.size * 1.2));
+  y += (sub.lines.length - 1) * sub.size * 1.2 + 44;
   ctx.fillStyle = LINE;
   ctx.fillRect(PAD, y, W - PAD * 2, 2);
 
   const hasQr = !!profile.upi;
   const items: Item[] = (card.items ?? []).slice(0, 9);
   const listTop = y + 28;
-  const listBottom = BOTTOM - MARK - 40 - (hasQr ? QR + 84 : 0) - (card.lines.length ? 60 : 0);
+  const note = card.lines.length ? fit(ctx, lang, card.lines[0], 400, W - PAD * 2, 36, 30, 2) : null;
+  const listBottom = BOTTOM - MARK - 40 - (hasQr ? QR + 84 : 0) - (note ? 24 + note.lines.length * 42 : 0);
   // A short list gets bigger rows and sits in the middle of the space, so the card never ends in a white gap.
   const rowH = Math.min(150, (listBottom - listTop) / Math.max(items.length, 1));
   const size = Math.max(30, Math.min(60, rowH * 0.46));
@@ -307,15 +320,16 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
     ctx.textAlign = 'left';
     ctx.fillStyle = TEXT;
     const label = it.unit ? `${it.name}, ${it.unit}` : it.name;
-    const nm = fit(ctx, lang, display(label,lang), 400, W - PAD * 2 - priceW - 48, size, 26);
-    ctx.fillText(nm.lines[0] ?? '', PAD, base);
+    const nm = fit(ctx, lang, display(label,lang), 400, W - PAD * 2 - priceW - 48, size, Math.min(size, Math.max(26, size * 0.62)), 2);
+    // A long name takes two lines around the price's own line.
+    nm.lines.forEach((l, i) => ctx.fillText(l, PAD, base + (i - (nm.lines.length - 1) / 2) * nm.size * 1.12));
   });
 
-  if (card.lines.length) {
+  if (note) {
     ctx.textAlign = 'left';
     ctx.fillStyle = MUTED;
-    const note = fit(ctx, lang, card.lines[0], 400, W - PAD * 2, 36, 26);
-    ctx.fillText(note.lines[0] ?? '', PAD, listBottom + 44);
+    ctx.font = font(lang, note.size, 400);
+    note.lines.forEach((l, i) => ctx.fillText(l, PAD, listBottom + 44 + i * 42));
   }
 
   if (hasQr) drawQr(ctx, lang, profile, W - PAD - QR, BOTTOM - MARK - 28 - 72 - QR);
@@ -370,40 +384,39 @@ export async function drawDetails(customer: CardOf<'details'>['customer'], lang:
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas unavailable');
   ctx.font = font(lang, 46, 500);
+  const broken = (text: string) => text.split('\n').flatMap(l => wrap(ctx, l, W - PAD * 2, 99));
   const rows = customer.fields.map(f => {
-    const lines: string[] = [];
-    let current = '';
-    for (const char of f.value) {
-      if (char === '\n' || ctx.measureText(current + char).width > W - PAD * 2) {
-        lines.push(current);
-        current = '';
-      }
-      if (char !== '\n') current += char;
-    }
-    lines.push(current);
-    return { label: f.label, lines };
+    const lines = broken(f.value);
+    ctx.font = font(lang, 36, 400);
+    const label = broken(f.label);
+    ctx.font = font(lang, 46, 500);
+    return { label, lines };
   });
-  canvas.height = 300 + (payment ? QR + 120 : 0) + rows.reduce((n, row) => n + 104 + 66 * row.lines.length, 0);
+  ctx.font = font(lang, 62, 500);
+  const name = broken(customer.name);
+  const top = (name.length - 1) * 70;
+  canvas.height = 300 + top + (payment ? QR + 120 : 0) + rows.reduce((n, row) => n + 104 + 44 * (row.label.length - 1) + 66 * row.lines.length, 0);
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, W, canvas.height);
   ctx.fillStyle = TEXT;
   ctx.font = font(lang, 62, 500);
-  ctx.fillText(customer.name, PAD, 116, W - 2 * PAD);
+  name.forEach((l, i) => ctx.fillText(l, PAD, 116 + i * 70));
   ctx.fillStyle = MUTED;
   ctx.font = font(lang, 34, 400);
-  ctx.fillText(customer.updated, PAD, 182);
-  let y = 230;
+  ctx.fillText(customer.updated, PAD, 182 + top);
+  let y = 230 + top;
   for (const row of rows) {
     ctx.fillStyle = LINE;
     ctx.fillRect(PAD, y, W - 2 * PAD, 2);
     ctx.fillStyle = MUTED;
     ctx.font = font(lang, 36, 400);
-    ctx.fillText(row.label, PAD, y + 60, W - 2 * PAD);
+    row.label.forEach((l, i) => ctx.fillText(l, PAD, y + 60 + i * 44));
+    y += (row.label.length - 1) * 44;
     ctx.font = font(lang, 46, 500);
     ctx.fillStyle = TEXT;
     for (const line of row.lines) {
       y += 66;
-      ctx.fillText(line, PAD, y + 60, W - 2 * PAD);
+      ctx.fillText(line, PAD, y + 60);
     }
     y += 104;
   }
