@@ -98,27 +98,17 @@ export function speakable(text: string, lang: Lang = 'hi'): string {
 }
 
 // ------------------------------------------------------------------ the request
-export type SpeakRequest = { text: string; lang: Lang };
+export type SpeakRequest = { voice?: 'male'; text: string; lang: Lang };
 
 export function parseSpeakRequest(raw: unknown): SpeakRequest | null {
   if (!raw || typeof raw !== 'object') return null;
-  const { text, lang } = raw as Record<string, unknown>;
+  const { text, lang, voice } = raw as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) return null;
-  return { text, lang: LANGS.includes(lang as Lang) ? (lang as Lang) : 'hi' };
+  return { ...(voice === "male" ? {voice} as const : {}), text, lang: LANGS.includes(lang as Lang) ? (lang as Lang) : 'hi' };
 }
 
 export function hasVoiceKey(): boolean {
   return !!process.env.ELEVENLABS_API_KEY?.trim();
-}
-
-// A few recent clips, so a repeated greeting or a replayed reply costs nothing.
-const CACHE_MAX = 24;
-const CLIP_MAX_BYTES = 1_500_000;
-const cache = new Map<string, Uint8Array>();
-function remember(key: string, clip: Uint8Array) {
-  cache.delete(key);
-  cache.set(key, clip);
-  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
 }
 
 const FIRST_BYTE_TIMEOUT_MS = 8000;
@@ -146,57 +136,22 @@ export async function speakResponse(req: SpeakRequest): Promise<Response> {
   if (!hasVoiceKey()) return silent('no-key');
   const spoken = speakable(req.text, req.lang);
   if (!spoken) return silent('nothing-to-say');
-  const voice = process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_VOICE_ID;
+  const voice = req.voice === 'male' ? (process.env.ELEVENLABS_MALE_VOICE_ID?.trim() || 'JBFqnCBsd6RMkjVDRZzb') : process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_VOICE_ID;
   const model = process.env.ELEVENLABS_MODEL?.trim() || DEFAULT_VOICE_MODEL;
-  const key = `${voice}|${model}|${req.lang}|${spoken}`;
-
-  const hit = cache.get(key);
-  if (hit) {
-    remember(key, hit);
-    return new Response(hit as BodyInit, { status: 200, headers: { ...AUDIO, 'Content-Length': String(hit.byteLength), 'X-Saathi-Voice': 'cache' } });
-  }
-
   try {
     let res = await elevenLabs(spoken, req.lang, voice, model, true);
     // Older models reject a language they do not list; they can still read the script unprompted.
     if (res.status === 400 || res.status === 422) {
-      const why = (await res.text()).slice(0, 300);
-      console.warn(`[saathi] voice: ${res.status} with language_code=${req.lang} on ${model}; trying without. ${why}`);
+      await res.body?.cancel();
+      console.warn('[saathi] retry voice without language', res.status);
       res = await elevenLabs(spoken, req.lang, voice, model, false);
     }
     if (!res.ok || !res.body) {
-      console.error(`[saathi] voice failed: ${res.status} ${(await res.text().catch(() => '')).slice(0, 300)}`);
+      console.error('[saathi] voice failed', res.status);
       return silent(`upstream-${res.status}`);
     }
-    const [toClient, toCache] = res.body.tee();
-    void (async () => {
-      try {
-        const chunks: Uint8Array[] = [];
-        let size = 0;
-        const reader = toCache.getReader();
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > CLIP_MAX_BYTES) {
-            void reader.cancel();
-            return;
-          }
-          chunks.push(value);
-        }
-        if (!size) return;
-        const clip = new Uint8Array(size);
-        let at = 0;
-        for (const c of chunks) {
-          clip.set(c, at);
-          at += c.byteLength;
-        }
-        remember(key, clip);
-      } catch {
-        /* a clip that did not finish is simply not cached */
-      }
-    })();
-    return new Response(toClient, { status: 200, headers: { ...AUDIO, 'X-Saathi-Voice': 'live' } });
+    console.info('[saathi] speech', JSON.stringify({ model, characters: Array.from(spoken).length }));
+    return new Response(res.body, { status: 200, headers: { ...AUDIO, 'X-Saathi-Voice': 'live' } });
   } catch (e) {
     console.error('[saathi] voice failed:', e instanceof Error ? e.name : 'error');
     return silent('unreachable');

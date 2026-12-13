@@ -62,7 +62,7 @@ describe('POST /api/speak', () => {
     expect((await post({ lang: 'hi' })).status).toBe(400);
     expect(parseSpeakRequest({ text: 'hello', lang: 'xx' })).toEqual({ text: 'hello', lang: 'hi' });
   });
-  it('streams the audio through, sends speakable text, and reuses an identical clip', async () => {
+  it('streams the audio through, sends speakable text, without sharing cached customer audio across clients', async () => {
     process.env.ELEVENLABS_API_KEY = 'test-key';
     const sent: { text: string; language_code?: string; model_id: string }[] = [];
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
@@ -79,9 +79,9 @@ describe('POST /api/speak', () => {
     await new Promise((r) => setTimeout(r, 20));
     const second = await post({ text: 'कुल ₹1,200 बाकी हैं। **ठीक**', lang: 'hi' });
     expect(second.status).toBe(200);
-    expect(second.headers.get('X-Saathi-Voice')).toBe('cache');
+    expect(second.headers.get('X-Saathi-Voice')).toBe('live');
     expect(new Uint8Array(await second.arrayBuffer()).length).toBe(6);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it('answers 204 when the voice service refuses', async () => {
     process.env.ELEVENLABS_API_KEY = 'test-key';
@@ -97,9 +97,9 @@ describe('POST /api/speak', () => {
 describe('a photo with her words, and the poster photo route', () => {
   const TODAY = '2026-11-30';
   const body = { text: 'इसका पोस्टर बनाओ', via: 'voice', history: [], state: seedShop('sunita', TODAY), lang: 'hi', today: TODAY, now: '10:00' };
-  it('accepts a photo, and drops one that is not valid instead of refusing the turn', () => {
+  it('rejects malformed photos so the turn cannot act on missing evidence', () => {
     expect(parseTurnRequest({ ...body, photo: { mime: 'image/jpeg', data: 'A'.repeat(64) } })?.photo).toEqual({ mime: 'image/jpeg', data: 'A'.repeat(64) });
-    expect(parseTurnRequest({ ...body, photo: { mime: 'image/gif', data: 'A'.repeat(64) } })).toMatchObject({ text: body.text, photo: undefined });
+    expect(parseTurnRequest({ ...body, photo: { mime: 'image/gif', data: 'A'.repeat(64) } })).toBeNull();
     expect(parseTurnRequest({ ...body, photo: { mime: 'image/jpeg', data: 'A'.repeat(2_500_001) } })?.photo).toBeUndefined();
     expect(parseTurnRequest({ ...body, photo: { mime: 'image/jpeg', data: 'data:image/jpeg;base64,AAAA' } })?.photo).toBeUndefined();
     expect(parseTurnRequest(body)?.photo).toBeUndefined();

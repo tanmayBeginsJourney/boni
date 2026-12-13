@@ -38,8 +38,8 @@ describe('dates', () => {
 });
 
 describe('tools', () => {
-  it('has fourteen tools with object schemas', () => {
-    expect(TOOLS).toHaveLength(14);
+  it('has twenty-two tools with object schemas', () => {
+    expect(TOOLS).toHaveLength(22);
     for (const d of toolDefinitions()) expect(d.input_schema.type).toBe('object');
   });
 

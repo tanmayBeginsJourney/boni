@@ -1,0 +1,5 @@
+{
+ "name":"Boni","short_name":"Boni","start_url":"/","display":"standalone",
+ "background_color":"#fdf380","theme_color":"#fdf380",
+ "icons":[{"src":"/assets/logos/boni-app-icon.svg","type":"image/svg+xml","sizes":"any"}]
+}

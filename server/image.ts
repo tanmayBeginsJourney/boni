@@ -1,19 +1,22 @@
 // Poster photo from an image model. Optional: needs OPENROUTER_API_KEY or GEMINI_API_KEY.
 // With her photo it cleans it up as a product shot; without one it makes a plain product photo from the item's name.
 
-const MODEL = () => process.env.SAATHI_IMAGE_MODEL?.trim() || 'gemini-nano-banana-2.1';
+const MODEL = () => process.env.SAATHI_IMAGE_MODEL?.trim() || 'gemini-nano-banana-3';
 const GEMINI = (model: string) => `https://generativelanguage.googleapis.com/v1/models/${model}:generateContent`;
 const OPENROUTER = 'https://openrouter.ai/api/v1/chat/completions';
 
 export const hasImageKey = () => Boolean(process.env.OPENROUTER_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim());
 
-export type PosterImageRequest = { item: string; work?: string; photo?: { mime: string; data: string } };
+import type { PosterImageRequest } from '../shared/types.js';
+export type { PosterImageRequest };
 export type PosterImage = { mime: string; data: string };
 
 function prompt(req: PosterImageRequest): string {
   const subject = `"${req.item}"${req.work ? ` (a home business in India: ${req.work})` : ''}`;
   const look =
-    'Square-on product photograph, natural daylight from a window, clean warm off-white backdrop, ' +
+    (req.style === 'festive' ? 'Indian festive product photograph, warm amber light, deep red backdrop, subtle gold bokeh, ' :
+      req.style === 'studio' ? 'Premium product photograph, soft studio side light, charcoal backdrop, ' :
+      'Square-on product photograph, natural daylight from a window, clean warm off-white backdrop, ') +
     'soft real shadow, appetising and honest, no text, no labels, no logos, no hands, no props that are not part of the product. ' +
     'Portrait framing with the product filling most of the frame.';
   return req.photo
@@ -29,10 +32,10 @@ async function viaOpenRouter(key: string, req: PosterImageRequest): Promise<Post
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify({ model: `google/${MODEL()}`, modalities: ['image', 'text'], messages: [{ role: 'user', content }] }),
-    signal: AbortSignal.timeout(50_000),
+    signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
-    console.warn(`poster image (openrouter): ${res.status} ${(await res.text()).slice(0, 200)}`);
+    console.warn(`poster image (openrouter): ${res.status}`);
     return null;
   }
   const body = (await res.json()) as { choices?: { message?: { images?: { image_url?: { url?: string } }[] } }[] };
@@ -47,11 +50,11 @@ async function viaGemini(key: string, req: PosterImageRequest): Promise<PosterIm
   const res = await fetch(GEMINI(MODEL()), {
     method: 'POST',
     headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts }] }),
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }),
     signal: AbortSignal.timeout(50_000),
   });
   if (!res.ok) {
-    console.warn(`poster image (gemini): ${res.status} ${(await res.text()).slice(0, 200)}`);
+    console.warn(`poster image (gemini): ${res.status}`);
     return null;
   }
   const body = (await res.json()) as {
@@ -69,11 +72,14 @@ export async function posterImage(req: PosterImageRequest): Promise<PosterImage 
   const openrouter = process.env.OPENROUTER_API_KEY?.trim();
   const gemini = process.env.GEMINI_API_KEY?.trim();
   try {
-    if (openrouter) return await viaOpenRouter(openrouter, req);
+    if (openrouter) {
+      const result = await viaOpenRouter(openrouter, req).catch(()=>null);
+      if (result || !gemini || req.photo) return result;
+    }
     if (gemini) return await viaGemini(gemini, req);
     return null;
   } catch (err) {
-    console.warn(`poster image: ${(err as Error).message}`);
+    console.warn(`poster image: unavailable`);
     return null;
   }
 }

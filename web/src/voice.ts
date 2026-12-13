@@ -92,7 +92,7 @@ export function listen(
   lang: Lang,
   on: {
     onText(text: string): void;
-    onDone(text: string): void;
+    onDone(text: string, audio?:Blob): void;
     onError(error: ListenError): void;
     onLevel?(level: number): void;
     onThinking?(): void;
@@ -178,7 +178,7 @@ export function listen(
 /** Records until she stops speaking, then asks the server for the words. */
 function listenRecorded(
   lang: Lang,
-  on: { onDone(text: string): void; onError(error: ListenError): void; onLevel?(level: number): void; onThinking?(): void },
+  on: { onDone(text: string, audio?:Blob): void; onError(error: ListenError): void; onLevel?(level: number): void; onThinking?(): void },
 ): Listener {
   let cancelled = false;
   let finished = false;
@@ -231,10 +231,11 @@ function listenRecorded(
       if (!spoke || !chunks.length) return fail('nospeech');
       on.onThinking?.();
       try {
+        const clip=new Blob(chunks,{type});
         const res = await fetch(`/api/listen?lang=${lang}`, {
           method: 'POST',
           headers: { 'content-type': type },
-          body: new Blob(chunks, { type }),
+          body: clip,
           signal: AbortSignal.timeout(25000),
         });
         if (cancelled || finished) return;
@@ -243,7 +244,7 @@ function listenRecorded(
         if (cancelled || finished) return;
         if (!text) return fail('nospeech');
         finished = true;
-        on.onDone(text);
+        on.onDone(text,clip);
       } catch {
         fail('failed');
       }
@@ -445,20 +446,43 @@ function stopPlayer(): void {
   }
 }
 
+const clips = new Map<string, Blob>();
+export function clearClips() { clips.clear(); }
+
 /** Reads `text` aloud: the server's voice first, the device's voice when the server has none. */
-export async function speak(text: string, lang: Lang, on?: SpeakOn): Promise<void> {
+export function playback(){
+  return player && !player.paused && Number.isFinite(player.duration) ? {duration:player.duration,progress:player.currentTime/player.duration} : null;
+}
+export async function speak(text: string, lang: Lang, on?: SpeakOn, voice?: 'male' | 'female', original?:Blob): Promise<void> {
   if (!text.trim()) return;
   hush();
   const mine = ++ticket;
+  if (!original && text.length > 400) {
+    const prefix = text.slice(0, 400);
+    const boundary = prefix.lastIndexOf('\n') >= 180 ? prefix.lastIndexOf('\n') : prefix.lastIndexOf(' ');
+    if (boundary > 0) {
+      const rest = text.slice(boundary).trim();
+      text = text.slice(0, boundary);
+      const callbacks = on;
+      on = {
+        onStart: callbacks?.onStart,
+        onEnd: () => {
+          if (mine === ticket && rest) void speak(rest, lang, callbacks, voice);
+          else if (mine === ticket) callbacks?.onEnd?.();
+        },
+      };
+    }
+  }
   const ctrl = new AbortController();
   asking = ctrl;
-  let blob: Blob | null = null;
-  try {
+  const key = JSON.stringify([lang, text, voice]);
+  let blob = original ?? clips.get(key);
+  if (!blob) try {
     const res = await fetch('/api/speak', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text, lang }),
-      signal: ctrl.signal,
+      body: JSON.stringify({ text, lang, voice }),
+      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
     });
     if (res.status === 200 && (res.headers.get('content-type') ?? '').startsWith('audio/')) blob = await res.blob();
   } catch {
@@ -467,6 +491,10 @@ export async function speak(text: string, lang: Lang, on?: SpeakOn): Promise<voi
   if (mine !== ticket) return; // she spoke or typed while the voice was loading
   asking = null;
   if (blob && blob.size > 0) {
+    if (!original && blob.size <= 1_500_000) {
+      clips.set(key, blob);
+      if (clips.size > 12) clips.delete(clips.keys().next().value!);
+    }
     try {
       playerUrl = URL.createObjectURL(blob);
       const audio = voiceElement();
@@ -485,11 +513,11 @@ export async function speak(text: string, lang: Lang, on?: SpeakOn): Promise<voi
       return;
     } catch {
       // Chrome refuses to play before she has tapped or pressed a key. Stay silent; the next reply will play.
-      stopPlayer();
+      if (mine === ticket) { stopPlayer(); on?.onEnd?.(); }
       return;
     }
   }
-  if (mine === ticket) speakLocal(text, lang, on);
+  if (mine === ticket && !speakLocal(text, lang, on)) on?.onEnd?.();
 }
 
 /** Stops reading at once. */

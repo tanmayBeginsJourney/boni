@@ -1,3 +1,6 @@
+import { Fee } from './Fee';
+import { BUSINESS, methodLabel } from '../../shared/strings.js';
+import { describeActivity, type Activity } from '../../shared/activity.js';
 // The content card: one white card between the wave and the dock, built from whatever the last turn produced.
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Card, CardOf, Lang, Order, Profile, State } from '../../shared/types.js';
@@ -14,6 +17,7 @@ export type Ctx = {
   today: string;
   profile: Profile | null;
   data: State;
+  activity?: Activity[];
   /** Her product photo as an object URL, when she has picked one. */
   photoUrl: string | null;
   /** A photo is being made for the poster and there is nothing of hers to show meanwhile. */
@@ -132,11 +136,12 @@ function OrderCard({ card, ctx }: Props<'order'>) {
       <Row label={u.customer} value={o.customer} strong />
       <Row label={s.material} value={itemQty(o, ctx.data)} />
       <Row label={u.when} value={o.status === 'open' ? orderWhen(o, ctx) : s.status[o.status]} />
+      {o.customerFields?.map(f => <Row key={f.label} label={f.label} value={f.value} />)}
       {o.note ? <p className="card-note">{o.note}</p> : null}
       <Rule />
       <Row label={u.total} value={money(o.total)} />
       {o.paid > 0 ? <Row label={card.balance > 0 ? s.advance : s.received} value={money(o.paid)} /> : null}
-      {o.status !== 'cancelled' ? <Row label={s.balance} value={money(card.balance)} strong /> : null}
+      {o.status !== 'cancelled' && !o.estimate ? <Row label={s.balance} value={money(card.balance)} strong /> : null}
     </>
   );
 }
@@ -165,7 +170,7 @@ function Slot({ o, ctx }: { o: Order; ctx: Ctx }) {
         <span>{o.customer}</span>
         <span className="label">{detail}</span>
       </span>
-      <span className="slot-amount">{bal > 0 ? fill(s.owes, { amt: money(bal) }) : o.paid > 0 ? s.paidUp : money(o.total)}</span>
+      <span className="slot-amount">{o.planId ? BUSINESS[ctx.lang].repeat : bal > 0 ? fill(s.owes, { amt: money(bal) }) : o.paid > 0 ? s.paidUp : money(o.total)}</span>
     </div>
   );
 }
@@ -205,6 +210,14 @@ function LedgerCard({ card, ctx }: Props<'ledger'>) {
       <Row label={s.spent} value={money(card.out)} />
       <Rule />
       <Row label={s.saved} value={money(card.saved)} strong />
+      <Row label={s.stillOwed} value={money(card.pending)} />
+      <Rule />
+      {ctx.activity?.filter(a => (a.reverses || a.removed.length) && a.day.startsWith(card.month) && (a.removed.length || a.recorded.length || a.jobs.length)).reverse().map(a =>
+        <p className="card-note" key={a.id}>{a.day} · {a.time} · {describeActivity(a, ctx.lang)}</p>)}
+      {card.entries.map(e => (
+        <Row key={e.id} label={[e.date, e.note, methodLabel(e.method, ctx.lang)].filter(Boolean).join(' · ')}
+          value={(e.kind === 'out' ? '−' : '+') + money(e.amount)} />
+      ))}
     </>
   );
 }
@@ -357,6 +370,7 @@ const safeUrl = (url: string) => (/^https:\/\//i.test(url) ? url : undefined);
 function LinksCard({ card, ctx }: Props<'links'>) {
   const { s, u } = ctx;
   const links = [
+    ...(card.results ?? []).map(r => ({href:safeUrl(r.url),title:r.title,sub:new URL(r.url).hostname})),
     { href: safeUrl(card.youtube), title: u.video, sub: fill(u.opensOn, { site: 'YouTube' }) },
     { href: safeUrl(card.images), title: s.links.images, sub: fill(u.opensOn, { site: 'Google Images' }) },
   ];
@@ -396,12 +410,22 @@ function HelpCard({ ctx }: { ctx: Ctx }) {
 
 function body(show: Show, ctx: Ctx): ReactNode {
   switch (show.kind) {
+    case 'report':
+      return <><strong>{show.title}</strong><span>{show.date}</span>
+        {show.rows.map((f,i) => <Row key={i} label={f.label} value={f.value} />)}{!!show.fee && <Fee lang={ctx.lang} amount={show.fee} week={show.date}/>}</>;
+    case 'details':
+      return <><strong>{show.customer.name}</strong><span>{show.customer.updated}</span>
+        {show.customer.fields.map(f => <Row key={f.label} label={f.label} value={f.value} />)}</>;
     case 'price':
       return <PriceCard card={show} ctx={ctx} />;
     case 'service_price':
       return <ServiceCard card={show} ctx={ctx} />;
     case 'order':
-      return <OrderCard card={show} ctx={ctx} />;
+      return <><OrderCard card={show} ctx={ctx} />
+        {!!show.order.fulfilled && <Row label={BUSINESS[ctx.lang].progress} value={show.order.fulfilled+' / '+show.order.qty} />}
+        {!!show.order.refundDue && <Row label={BUSINESS[ctx.lang].refund} value={money(show.order.refundDue)} />}
+        {show.order.estimate && <strong>{BUSINESS[ctx.lang].estimate}</strong>}
+        {show.order.ready && <strong>{BUSINESS[ctx.lang].ready}</strong>}</>;
     case 'payment':
       return <PaymentCard card={show} ctx={ctx} />;
     case 'today':
@@ -455,9 +479,12 @@ export function shareText(card: Card, ctx: Ctx): string | null {
         `${u.customer}: ${o.customer}`,
         `${s.material}: ${itemQty(o, ctx.data)}`,
         `${u.when}: ${orderWhen(o, ctx)}`,
-        `${u.total}: ${money(o.total)}`,
+        o.estimate && BUSINESS[ctx.lang].estimate,
+        o.status !== 'open' && s.status[o.status],
+        o.status !== 'cancelled' && `${u.total}: ${money(o.total)}`,
+        !!o.refundDue && BUSINESS[ctx.lang].refund+' '+money(o.refundDue),
         o.paid > 0 && `${card.balance > 0 ? s.advance : s.received}: ${money(o.paid)}`,
-        `${s.balance}: ${money(card.balance)}`,
+        !o.estimate && o.status !== "cancelled" && `${s.balance}: ${money(card.balance)}`,
         from && `\n${from}`,
       ]);
     }

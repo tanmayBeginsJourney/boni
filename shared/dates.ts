@@ -95,3 +95,8 @@ export function formatTime(hhmm: string, lang: Lang): string {
     return hhmm;
   }
 }
+
+export function occurs(p: import('./types.js').PlanRecord, day: string) {
+  return day >= p.start && (!p.end || day < p.end) && p.days.includes(weekdayOf(day)) &&
+    !p.pauses.some(x => day >= x.from && day <= x.until);
+}

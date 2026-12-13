@@ -1,108 +1,41 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
-import type { Card, CardOf, Profile } from '../../shared/types.js';
-import { STRINGS, UI, fill } from '../../shared/strings.js';
-import { CardView, posterCaption, shareText, type Ctx } from './cards';
+import {Fragment,useEffect,useMemo,useRef,useState,type ChangeEvent,type KeyboardEvent as ReactKeyboardEvent,type MouseEvent} from 'react';
+import {Phone,PhoneOff,Search,Camera,Keyboard,Mic,MicOff,Volume2,VolumeX,ArrowLeft,ChevronDown,X,CheckCheck,Send,Undo2} from 'lucide-react';
+import {Bars,Note,PlayNote,Avatar,Timer,Live} from './Notes';
+import {assistant,display,when} from './boni';
+import {MessageCard,ChatImage} from './MessageCard';
+import {postTurn} from './api';
+import {playback} from './voice';
+import {recordings,setSpeaker} from './store';
+import {todayCard,balanceOf,ledgerCard} from '../../shared/select.js';
+import { Fee } from './Fee';
+import type { Card } from '../../shared/types.js';
+import { line as fixedLine, chip } from '../../shared/lines.js';
+import { PERSONAL, BUSINESS, ACTIVITY, REVIEW, STRINGS, UI, fill } from '../../shared/strings.js';
+import { type Ctx } from './cards';
 import { History } from './History';
-import { drawPoster } from './poster';
-import { imageIn, shrink, urlOf } from './photo';
+import { imageIn, shrink } from './photo';
 import {
-  artKey,
   attach,
+  dismissNotice, shownNotices,
   detach,
   getState,
-  goHome,
-  loadShop,
-  markSent,
+  openCard,
   quiet,
+  replay,
   retryLast,
   send,
   setNote,
   undoLast,
   useStore,
-  wantArt,
   type Via,
 } from './store';
 import { canListen, cue, hasEars, listen, openMeter, type Listener, type Meter } from './voice';
-import { Defs, Wave, type WaveMode } from './Wave';
 
 const COUNT_MS = 1200; // dictation countdown before sending
 const DICTATION_MIN = 12; // characters landing at once that mark dictated or pasted text
 const HOLD_MS = 220; // how long the space bar is held before it becomes push-to-talk
-const LOGO_HOLD_MS = 2000; // long-press on the logo opens the text box
-const NO_PROFILE: Profile = { name: '', town: '', work: '', kind: 'goods' };
-const FILE_NAME = 'saathi-poster.png';
-const NO_WAVE: string[] = ['poster', 'ledger', 'catalog']; // tall cards take the wave's room
-const ERROR_NOTES = ['micDenied', 'noSpeech', 'micFailed', 'turn'];
 
-type Live = { kind: 'listen' | 'count'; text: string };
-
-/** Saathi's mark: two hands gripping to form the S. The gradient follows the theme. */
-function Mark() {
-  return (
-    <svg viewBox="14 14 72 72" width="30" height="30" aria-hidden="true">
-      <defs>
-        <linearGradient id="mark-grad" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="80" y2="80">
-          <stop offset="0" style={{ stopColor: 'var(--grad-1)' }} />
-          <stop offset="0.5" style={{ stopColor: 'var(--grad-3)' }} />
-          <stop offset="1" style={{ stopColor: 'var(--grad-4)' }} />
-        </linearGradient>
-      </defs>
-      <g fill="none" stroke="url(#mark-grad)" strokeWidth="10.5" strokeLinejoin="round">
-        <path d="M 76 25 L 37 25 A 12 12 0 0 0 28.51 45.49 L 42.01 58.99" />
-        <path d="M 24 75 L 63 75 A 12 12 0 0 0 71.49 54.51 L 57.99 41.01" />
-      </g>
-    </svg>
-  );
-}
-
-const icon = (d: ReactNode, size = 24) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {d}
-  </svg>
-);
-
-/** Saathi's line with at most one phrase in gradient. Line breaks in the text are kept. */
-function Line({ text, phrase }: { text: string; phrase?: string }) {
-  const at = phrase ? text.lastIndexOf(phrase) : -1;
-  const parts: { text: string; grad?: boolean }[] =
-    at < 0 || !phrase
-      ? [{ text }]
-      : [{ text: text.slice(0, at) }, { text: phrase, grad: true }, { text: text.slice(at + phrase.length) }];
-  return (
-    <>
-      {parts.map((p, i) => {
-        const lines = p.text.split('\n').map((l, j) => (
-          <span key={j}>
-            {j > 0 ? <br /> : null}
-            {l}
-          </span>
-        ));
-        return p.grad ? (
-          <span className="grad" key={i}>
-            {lines}
-          </span>
-        ) : (
-          <span key={i}>{lines}</span>
-        );
-      })}
-    </>
-  );
-}
-
-/** The last rupee amount in a line: ₹ followed by digits and commas. */
-function lastAmount(text: string): string | undefined {
-  const all = text.match(/₹\s?\d[\d,]*(?:\.\d+)?/g);
-  return all ? all[all.length - 1] : undefined;
-}
-
-/** "आम 400 तेल 180" -> ["आम ₹400", "तेल ₹180"]. Only a run of name-and-number pairs from the start counts. */
-function captured(text: string): string[] {
-  const pairs = [...text.matchAll(/([^\s\d,।.₹]+)\s+(?:₹\s?)?(\d+(?:,\d+)*)(?!\d)/gu)];
-  if (pairs.length < 2 || pairs[0].index !== 0) return [];
-  return pairs.slice(0, 6).map((m) => `${m[1]} ₹${m[2]}`);
-}
-
+type Live = { kind:'listen'|'count';text:string };
 export function App() {
   const st = useStore();
   const s = STRINGS[st.lang];
@@ -110,23 +43,69 @@ export function App() {
   const profile = st.data.profile;
   const blocked = !st.online;
 
-  const fine = useMemo(() => window.matchMedia('(pointer: fine)').matches, []);
+  const fine = useMemo(() => typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches, []);
   const micLevel = useRef(0);
-  // Dictation that lands in one burst is Wispr Flow (or a paste); once seen, the app says so.
-  const [flow, setFlow] = useState(() => {
-    try {
-      return localStorage.getItem('saathi_flow') === '1';
-    } catch {
-      return false;
-    }
-  });
-
+  const recordingStarted=useRef(0);
+  const misses = useRef(0);
+  const [focusMode, setFocusMode] = useState(false);
+  const current = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: 'start' });
+  }, [st.thread, st.line, st.busy, st.reviewing, focusMode]);
   const [text, setText] = useState('');
   const [live, setLive] = useState<Live | null>(null);
   const [panel, setPanel] = useState(false);
-  const [box, setBox] = useState(false); // the visible text box, opened by a long-press on the logo
-  const [nudge, setNudge] = useState(false); // the wave stirs when a photo lands
 
+
+  const [keyboard,setKeyboard]=useState(false);
+  const [muted,mute]=useState(false);
+  const [mini,minimize]=useState(false);
+  const [callStart,setCallStart]=useState(0);
+  const [query,setQuery]=useState(false);
+  const [asking,setAsking]=useState(false);
+  const [transcribing,transcribe]=useState(false);
+  const [result,setResult]=useState<{question:string;answer:string;card?:Card;duration?:number;clip?:Blob;time:string}>();
+  const sequence=useRef(0);
+  const composeDraft=useRef('');
+  const [via,setVia]=useState<Via>('typed');
+  const latestClip=useRef<Blob|undefined>(undefined);
+  const hi=st.lang==='hi', name=assistant(profile,st.contact);
+  const t=(v:string)=>display(v,st.lang,name);
+  const now=()=>new Date().toTimeString().slice(0,5);
+  const [opened]=useState(now);
+  useEffect(()=>()=>{sequence.current++},[]);
+  const ask=async(question:string,via:Via,duration?:number,clip?:Blob)=>{
+    if(!question.trim()||asking||st.busy)return;
+    const token=++sequence.current,time=now(),base={question,duration,clip,time};
+    quiet();setAsking(true);setResult({...base,answer:''});
+    let answer='',card:Card|undefined,complete=false,wrote=false;
+    try{
+      await postTurn({text:question,lang:st.lang,via,state:st.data,history:[],today:st.today,now:time,activity:st.activity.slice(-8)},ev=>{
+        if(ev.type==='state'){complete=true;wrote=ev.wrote}
+        if(ev.type==='card')card=ev.card;
+        if(ev.type==='say')answer=ev.text;
+      });
+      if(!complete||!answer)throw Error();
+      if(!wrote&&!card){
+        const normalized=' '+t(question).toLocaleLowerCase().replace(/[^\p{L}\p{M}\d]+/gu,' ')+' ';
+        const isAbout=(customer:string)=>normalized.includes(' '+t(customer).toLocaleLowerCase().trim()+' ');
+        const matches=st.data.orders.filter(o=>o.status!=='cancelled'&&isAbout(o.customer)&&balanceOf(o)>0);
+        if(matches.length===1&&/baa?ki|balance|owe|due/i.test(normalized)){
+          const order=matches[0];
+          card={kind:'order',order,balance:balanceOf(order)};
+        }else if(/^(Is mahine kitna aaya|How much came in this month)\?$/i.test(question)){
+          card=ledgerCard(st.data,st.today);
+        }
+      }
+      if(wrote){
+        answer=hi?'Kuch badalna ho toh chat mein boliye.':'To make changes, ask in chat.';
+        card=undefined;
+      }
+    }catch{answer=hi?'Ek baar phir poochhiye.':'Please ask again.';card=undefined}
+    if(sequence.current!==token)return;
+    setAsking(false);setResult({...base,answer,card});
+    if(st.speaker&&!document.hidden)replay(answer,'query-answer');
+  };
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const bar = useRef<HTMLElement>(null);
@@ -138,17 +117,13 @@ export function App() {
   const meter = useRef<Meter | null>(null);
   const heard = useRef('');
   const ptt = useRef<{ timer: number; live: boolean } | null>(null);
-  const logoHold = useRef<{ timer: number; fired: boolean }>({ timer: 0, fired: false });
-  const poster = useRef<{ key: string; blob: Blob } | null>(null);
   const panelOpen = useRef(false);
   panelOpen.current = panel;
-  const boxOpen = useRef(false);
-  boxOpen.current = box;
 
   // ---- the field keeps focus, so dictation (Wispr Flow) and plain typing always land in it ----
 
   const refocus = () => {
-    if (!fine && !boxOpen.current) return;
+    if (!fine || query) return;
     requestAnimationFrame(() => {
       if (panelOpen.current) return;
       field.current?.focus({ preventScroll: true });
@@ -163,11 +138,11 @@ export function App() {
   // ---- her photo: picked, pasted or dropped, it waits for her next words ----
 
   const addPhoto = async (file: Blob) => {
+    if(panelOpen.current||query)return;
     const made = await shrink(file);
-    if (!made) return;
+    if (getState().busy) return;
+    if (!made) { setNote('photoFailed'); return; }
     attach(made);
-    setNudge(true);
-    window.setTimeout(() => setNudge(false), 1400);
     refocus();
   };
 
@@ -183,9 +158,10 @@ export function App() {
     return true;
   };
 
-  const submit = (raw: string, via: Via) => {
-    const value = raw.trim();
-    if (!value) return;
+  const submit = (raw: string, via: Via,clip?:Blob) => {
+    const value = raw.trim() || (!query&&getState().pending ? s.photo : '');
+    if (!value||asking) return;
+    stopCount();
     const now = getState();
     if (now.busy || !now.online) {
       // Nothing is lost: spoken words wait in the field and go out when the current turn ends.
@@ -196,15 +172,22 @@ export function App() {
       return;
     }
     putText('');
-    void send(value, via);
+    const duration=via==='voice'&&recordingStarted.current?Math.max(1,Math.round((performance.now()-recordingStarted.current)/1000)):undefined;
+    if(!query){setVia(via);latestClip.current=clip}
+    setKeyboard(false);
+    if(query)void ask(value,via,duration,clip);
+    else void send(value,via,duration,clip);
+    recordingStarted.current=0;
     refocus();
   };
 
   const sendChip = (value: string) => {
     if (getState().busy) return;
     stopCount();
+    if(listener.current)cancelListen();
     putText('');
-    void send(value, 'chip');
+    if(!getState().reviewing)setVia('chip');
+    void send(value,'chip');
     refocus();
   };
 
@@ -222,14 +205,6 @@ export function App() {
       submit(field.current?.value ?? value, 'voice');
     }, COUNT_MS);
     counting.current = c;
-    if (!flow) {
-      setFlow(true);
-      try {
-        localStorage.setItem('saathi_flow', '1');
-      } catch {
-        /* private window */
-      }
-    }
     setLive({ kind: 'count', text: value.trim() });
   };
 
@@ -241,8 +216,11 @@ export function App() {
   };
 
   const startListen = () => {
-    if (listener.current || !getState().online) return;
+    if (document.hidden || listener.current || getState().busy || !getState().online) return;
+    if (asking)return;
     if (!canListen()) {
+      setKeyboard(true);
+      setFocusMode(false);
       setNote('micFailed');
       return;
     }
@@ -250,6 +228,7 @@ export function App() {
     stopCount();
     setNote(null);
     heard.current = '';
+    recordingStarted.current=performance.now();
     const l = listen(getState().lang, {
       onText: (t) => {
         heard.current = t;
@@ -259,19 +238,25 @@ export function App() {
         micLevel.current = v;
       },
       onThinking: () => {
+        transcribe(true);
         cue('stop');
         micLevel.current = 0;
       },
-      onDone: (t) => {
+      onDone: (t,clip) => {
+        transcribe(false);
+        misses.current = 0;
         micLevel.current = 0;
         listener.current = null;
         heard.current = '';
         closeMeter();
         setLive(null);
         // Anything she had already typed goes out with what she said.
-        submit([field.current?.value.trim(), t].filter(Boolean).join(' '), 'voice');
+        submit([field.current?.value.trim(), t].filter(Boolean).join(' '), 'voice',clip);
       },
       onError: (e) => {
+        transcribe(false); if(e!=='nospeech')setKeyboard(true);
+        recordingStarted.current=0;
+        if (e !== 'nospeech' || ++misses.current >= 2) setFocusMode(false);
         listener.current = null;
         closeMeter();
         setLive(null);
@@ -280,6 +265,7 @@ export function App() {
       },
     });
     if (!l) {
+      setFocusMode(false);
       setNote('micFailed');
       return;
     }
@@ -304,7 +290,8 @@ export function App() {
   const cancelListen = () => {
     const l = listener.current;
     if (!l) return;
-    l.cancel();
+    recordingStarted.current=0;
+    transcribe(false);l.cancel();
     listener.current = null;
     closeMeter();
     setLive(null);
@@ -316,6 +303,7 @@ export function App() {
   // ---- the history panel ----
 
   const openPanel = () => {
+    setFocusMode(false); quiet();
     stopCount();
     cancelListen();
     setPanel(true);
@@ -338,7 +326,7 @@ export function App() {
         a.closePanel();
         return;
       }
-      if (panelOpen.current) return;
+      if (panelOpen.current || e.target instanceof HTMLInputElement) return;
       pending.current = false;
       quiet(); // a key press means she is about to type or dictate
       if (counting.current) {
@@ -350,16 +338,17 @@ export function App() {
           e.stopPropagation();
           a.submit(value, 'voice');
         } else if (e.key === 'Escape') {
+          setFocusMode(false);
           e.preventDefault();
           e.stopPropagation();
         }
         return;
       }
       if (e.key === 'Escape') {
+        setFocusMode(false);
         e.preventDefault();
         if (listener.current) a.cancelListen();
         else if (field.current?.value) a.putText('');
-        else if (boxOpen.current) setBox(false);
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -448,7 +437,7 @@ export function App() {
   }, [st.busy]);
 
   useEffect(() => {
-    document.documentElement.lang = st.lang;
+    document.documentElement.lang = st.lang==='hi'?'hi-Latn':st.lang;
   }, [st.lang]);
 
   useEffect(() => {
@@ -456,8 +445,17 @@ export function App() {
   }, [st.online]);
 
   useEffect(() => {
-    if (box) field.current?.focus({ preventScroll: true });
-  }, [box]);
+    const hide = () => {
+      if (!document.hidden) return;
+      setFocusMode(false);
+      act.current.cancelListen();
+      act.current.stopCount();
+      pending.current = false;
+      quiet();
+    };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
 
   // ---- field events ----
 
@@ -469,6 +467,7 @@ export function App() {
     quiet();
     if (st.note) setNote(null);
 
+    if ((e.nativeEvent as InputEvent).isComposing) { stopCount(); return; }
     const type = (e.nativeEvent as InputEvent).inputType ?? '';
     // Characters arriving far faster than hands can type are dictation too, even one at a time.
     const now = performance.now();
@@ -491,6 +490,8 @@ export function App() {
       stopCount();
       return;
     }
+    if (focusMode&&value&&added===1)minimize(true);
+    if (keyboard || edit || (dropped && st.reviewing)) { stopCount(); return; }
     if (pasted || streamed || counting.current) {
       if (getState().busy) pending.current = true;
       else startCount(value);
@@ -506,379 +507,160 @@ export function App() {
 
   // A click on anything that is not a text field hands focus back to the hidden field.
   const onAppClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (!fine || panelOpen.current) return;
+    if (!fine || panelOpen.current || query) return;
     if ((e.target as HTMLElement).closest('input, textarea, a')) return;
     if (window.getSelection()?.toString()) return;
     refocus();
   };
 
-  // ---- the logo: tap goes home, a two-second press opens the text box ----
 
-  const logoDown = () => {
-    const h = logoHold.current;
-    clearTimeout(h.timer);
-    h.fired = false;
-    h.timer = window.setTimeout(() => {
-      h.fired = true;
-      setBox((v) => !v);
-    }, LOGO_HOLD_MS);
-  };
-  const logoUp = () => clearTimeout(logoHold.current.timer);
-  const logoClick = () => {
-    if (logoHold.current.fired) {
-      logoHold.current.fired = false;
-      return;
-    }
-    stopCount();
-    cancelListen();
-    putText('');
-    goHome();
-  };
-
-  // ---- what is on screen ----
-
-  const listening = live?.kind === 'listen';
-  const show = live || !st.view ? null : st.view.show;
-  const target: Card | null = st.share; // the newest card that can go to WhatsApp
-
-  // The poster's photo: the image model's version once it arrives, her own photo until then, the texture with neither.
-  const posterCard: CardOf<'poster'> | null =
-    show?.kind === 'poster' ? show : target?.kind === 'poster' ? target : null;
-  const art = posterCard ? st.art[artKey(posterCard, st.photoId)] : undefined;
-  const posterPhoto: Blob | null = art instanceof Blob ? art : st.photo;
-  const ctx: Ctx = {
-    s,
-    u,
-    lang: st.lang,
-    today: st.today,
-    profile,
-    data: st.data,
-    photoUrl: posterPhoto ? urlOf(posterPhoto) : null,
-    photoWait: art === 'wait' && !posterPhoto,
-    say: sendChip,
-  };
-
-  // A product poster on screen asks for its photo once; the answer is kept for the session.
-  const shownPoster = show?.kind === 'poster' ? show : null;
-  useEffect(() => {
-    if (shownPoster) wantArt(shownPoster);
-  }, [shownPoster, st.photoId]);
-
-  // The poster picture is drawn ahead of time, so "send" can hand over what is on screen within the tap.
-  const posterKey = posterCard
-    ? [st.made.find((m) => m.card === posterCard)?.key ?? 'x', posterPhoto ? urlOf(posterPhoto) : '', st.lang, profile?.name, profile?.town, profile?.upi].join('|')
-    : '';
-  useEffect(() => {
-    if (!posterCard) return;
-    let current = true;
-    drawPoster(posterCard, profile ?? NO_PROFILE, st.lang, posterPhoto)
-      .then((blob) => {
-        if (current) poster.current = { key: posterKey, blob };
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [posterKey]);
-
-  const share = async () => {
-    if (!target) {
-      setNote('nothingToSend');
-      return;
-    }
-    if (target.kind !== 'poster') {
-      const body = shareText(target, ctx);
-      if (body) window.open(`https://wa.me/?text=${encodeURIComponent(body)}`, '_blank', 'noopener');
-      return;
-    }
-    const caption = posterCaption(target, profile);
-    let blob = poster.current?.key === posterKey ? poster.current.blob : null;
-    if (!blob) {
-      try {
-        blob = await drawPoster(target, profile ?? NO_PROFILE, st.lang, posterPhoto);
-      } catch {
-        setNote('turn');
-        return;
-      }
-    }
-    // The share sheet reaches WhatsApp on a phone. On a laptop it rarely does, so save the file and open WhatsApp.
-    const touch = window.matchMedia?.('(pointer: coarse)').matches;
-    if (touch && typeof navigator.share === 'function') {
-      const file = new File([blob], FILE_NAME, { type: 'image/png' });
-      if (navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], text: caption });
-          markSent(target);
-          return;
-        } catch (err) {
-          if ((err as DOMException)?.name === 'AbortError') return;
-        }
-      }
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = FILE_NAME;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    window.open(`https://wa.me/?text=${encodeURIComponent(caption)}`, '_blank', 'noopener');
-    markSent(target);
-    setNote('posterSaved');
-  };
-
-  const onPhoto = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (file) void addPhoto(file);
-  };
-
-  // Saathi's line, and the one phrase in it that takes the gradient.
-  let line: string;
-  let phrase: string | undefined;
-  let isError = false;
-  const noteText = st.note
-    ? st.note === 'posterSaved'
-      ? s.posterSaved
-      : st.note === 'nothingToSend'
-        ? u.nothingToSend
-        : s.err[st.note]
-    : null;
-  if (blocked) {
-    line = s.err.offline;
-    isError = true;
-  } else if (noteText) {
-    line = noteText;
-    isError = ERROR_NOTES.includes(st.note ?? '');
-  } else if (st.line) {
-    line = st.line.text;
-    phrase = lastAmount(line);
-  } else if (st.busy) {
-    line = st.doing && st.doing !== 'wait' ? (s.doing[st.doing] ?? s.doing.ask) : s.doing.ask;
-  } else if (profile) {
-    const named = /\{name\}[^\s.।,!]*(?:\s+[^\s.।,!]+)?/.exec(s.greeting)?.[0] ?? '{name}';
-    line = `${fill(s.greeting, { name: profile.name })}\n${u.homeAsk}`;
-    phrase = fill(named, { name: profile.name });
-  } else {
-    line = u.welcome;
-    phrase = s.wordmark;
+  const b=BUSINESS[st.lang];
+  const ctx:Ctx={s,u,lang:st.lang,today:st.today,profile,data:st.data,activity:st.activity,photoUrl:null,photoWait:false,say:sendChip};
+  const listening=live?.kind==='listen';
+  const busy=st.busy||asking||transcribing;
+  const level=()=>listening?(meter.current?.level()??micLevel.current):playback()?.progress?0.5+0.4*Math.sin(performance.now()/155):0;
+  const toggle=()=>listener.current?stopListen():startListen();
+  const end=()=>{cancelListen();quiet();setFocusMode(false);minimize(false);mute(false)};
+  function openSearch(){
+    end();stopCount();setPanel(false);composeDraft.current=text;putText('');setQuery(true);setResult(undefined);
   }
+  function back(){
+    ++sequence.current;stopCount();cancelListen();quiet();setQuery(false);setAsking(false);setResult(undefined);putText(composeDraft.current);refocus();
+  }
+  useEffect(()=>{
+    if(!focusMode||muted||live||busy||st.speaking||panel||st.retry||blocked||query||(mini&&(keyboard||text)))return;
+    const timer=setTimeout(()=>{if(!document.hidden&&!getState().speaking)act.current.startListen()},350);
+    return ()=>clearTimeout(timer);
+  },[focusMode,muted,live,busy,st.speaking,panel,text,st.retry,blocked,st.pending,query,mini,keyboard]);
+  useEffect(()=>{
+    if(!panel&&!query)shownNotices();
+  },[st.notices,panel,query]);
+  useEffect(()=>{
+    if(!panel&&!query&&(!focusMode||mini))current.current?.scrollIntoView({block:'end'});
+  },[panel,query,mini,st.view,live?.kind,keyboard,st.pending,st.note,st.art]);
+  useEffect(()=>{if(!panel&&(keyboard||fine))field.current?.focus({preventScroll:true})},[keyboard,panel,query,fine,focusMode,mini]);
+  const note=st.note?t(st.note==='photoFailed'?ACTIVITY[st.lang].vision:st.note==='posterSaved'?s.posterSaved:st.note==='nothingToSend'?u.nothingToSend:s.err[st.note]):'';
+  const welcome=hi?'Namaste, main '+name+' hoon. Apna naam, shehar aur kaam bataiye.':fill(PERSONAL[st.lang].intro,{name});
+  const intro=profile?fill(s.greeting,{name:profile.name})+' '+u.homeAsk:welcome;
+  const line=t(note||st.line?.text||intro);
 
-  const home = !st.line && !st.busy && !noteText && !blocked && !st.view;
-  const size = home && profile && !live ? 'lg' : line.length > 90 ? 'xs' : (show && show.kind !== 'price') || (home && !profile) ? 'sm' : 'md';
-
-  // Under the line: her words while she speaks or types, her last words after, or a hint.
-  const typing = !box && text.trim() ? text.trim() : '';
-  const hers = live ? live.text : typing || (st.line || st.busy ? (st.me ?? '') : '');
-  const hint = hers
-    ? `“${hers}${listening ? '…' : ''}”`
-    : listening
-      ? s.listening
-      : st.pending
-        ? u.photoHint
-        : show?.kind === 'poster'
-          ? u.sendHint
-        : home
-          ? profile
-            ? u.homeHint
-            : u.welcomeHint
-          : '';
-
-  const pills: { label: string; tap: () => void }[] =
-    st.busy || live
-      ? []
-      : st.retry
-        ? [{ label: s.err.retry, tap: () => (retryLast(), refocus()) }]
-        : st.chips.map((c) => ({ label: c.label, tap: () => sendChip(c.say ?? c.label) }));
-  const canUndo = !!st.undoState && !st.busy;
-  const items = live ? captured(live.text) : [];
-
-  const mode: WaveMode = blocked ? 'off' : live ? 'listen' : st.busy ? 'think' : st.speaking || nudge ? 'speak' : 'idle';
-  const hideWave = !!show && NO_WAVE.includes(show.kind);
-  const waveHeight = live ? 260 : show || !profile ? 120 : 220;
-  const level = () => (!listening ? null : meter.current ? meter.current.level() : hasEars() ? micLevel.current : null);
-
-  return (
-    <div className="app" data-lang={st.lang} onClick={onAppClick}>
-      <div className="halftone" aria-hidden="true">
-        <div />
-        <div />
-      </div>
-      <Defs />
-
-      <div className="screen" inert={panel}>
-        <header className="top">
-          <button
-            type="button"
-            className="logo"
-            aria-label={s.wordmark}
-            onPointerDown={logoDown}
-            onPointerUp={logoUp}
-            onPointerLeave={logoUp}
-            onPointerCancel={logoUp}
-            onContextMenu={(e) => e.preventDefault()}
-            onClick={logoClick}
-          >
-            <Mark />
-          </button>
-          <button type="button" className="round" aria-label={u.history} aria-haspopup="dialog" onClick={openPanel}>
-            {icon(<path d="M4 7h16M8 12h12M12 17h8" />)}
-          </button>
-        </header>
-
-        <div className="says" data-size={size}>
-          <p className="line" data-error={isError || undefined} aria-live="polite">
-            <Line text={line} phrase={phrase} />
-          </p>
-          {hint || st.pending ? (
-            <div className="hers">
-              {st.pending ? (
-                <span className="thumb">
-                  <img src={urlOf(st.pending.blob)} alt="" />
-                  <button type="button" aria-label={u.photoRemove} onClick={() => (detach(), refocus())}>
-                    {icon(<path d="M6 6l12 12M18 6 6 18" />, 14)}
-                  </button>
-                </span>
-              ) : null}
-              {hint ? (
-                <p className="hint" data-live={listening || undefined} data-typing={typing && !live ? true : undefined}>
-                  {hint}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          {live?.kind === 'count' ? (
-            <div className="countdown">
-              <i ref={bar} style={{ '--p': 0 } as CSSProperties} />
-            </div>
-          ) : null}
-          {st.brain === 'demo' && home ? <p className="label demo-note">{s.demo}</p> : null}
-          {live?.kind === 'count' || (flow && home) ? (
-            <p className="flow-tag">
-              <span className="flow-bars" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              Wispr Flow
-            </p>
-          ) : null}
-          {pills.length || (canUndo && st.undoKey === 0) ? (
-            <div className="pills">
-              {pills.map((c, i) => (
-                <button type="button" className="pill" key={`${i}:${c.label}`} onClick={c.tap}>
-                  {c.label}
-                </button>
-              ))}
-              {canUndo && st.undoKey === 0 ? (
-                <button type="button" className="quiet" onClick={() => (undoLast(), refocus())}>
-                  {s.undo}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          {/* One field for everything typed or dictated. Off screen but focusable, unless the logo was long-pressed. */}
-          <textarea
-            ref={field}
-            className={box ? 'field field--open' : 'field'}
-            rows={1}
-            value={text}
-            onChange={onInput}
-            onKeyDown={onFieldKey}
-            onBlur={() => {
-              if (!fine && !text.trim()) setBox(false);
-            }}
-            placeholder={blocked ? s.err.offlineField : s.placeholder}
-            aria-label={s.placeholder}
-            disabled={blocked}
-            enterKeyHint="send"
-            autoComplete="off"
-            tabIndex={box ? 0 : -1}
-          />
-        </div>
-
-        <main className="stage" data-card={show ? 'true' : 'false'}>
-          {hideWave ? <div className="gap" /> : <Wave mode={mode} height={waveHeight} level={level} />}
-          {show && st.view ? (
-            <div className="cards">
-              <CardView
-                key={st.view.key}
-                show={show}
-                ctx={ctx}
-                onUndo={canUndo && st.undoKey === st.view.key ? () => (undoLast(), refocus()) : undefined}
-              />
-            </div>
-          ) : null}
-        </main>
-
-        {items.length ? (
-          <div className="captured">
-            {items.map((it, i) => (
-              <span className="pill pill--still" key={i}>
-                {it}
-              </span>
-            ))}
-          </div>
-        ) : !profile && !live && !st.busy ? (
-          <p className="foot">
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => {
-                loadShop('sunita');
-                refocus();
-              }}
-            >
-              {s.seeSunita}
-            </button>
-          </p>
-        ) : home && !live ? (
-          <p className="foot">{u.micHint}</p>
-        ) : null}
-
-        <footer className="dock">
-          <button type="button" className="dock-btn" onClick={() => picker.current?.click()}>
-            {icon(
-              <>
-                <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                <circle cx="12" cy="13" r="3.5" />
-              </>,
-            )}
-            <span>{s.photo}</span>
-          </button>
-          <span className="mic-ring" data-on={listening}>
-            <button
-              type="button"
-              className="mic"
-              aria-label={listening ? s.stop : s.mic}
-              aria-pressed={listening}
-              disabled={blocked}
-              onClick={() => (listener.current ? stopListen() : startListen())}
-            >
-              {icon(
-                <>
-                  <rect x="9" y="3" width="6" height="11" rx="3" />
-                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-                </>,
-                30,
-              )}
-            </button>
-          </span>
-          <button type="button" className="dock-btn" onClick={() => void share()}>
-            {icon(
-              <>
-                <path d="M21 3 3 10.5l7 2.5 2.5 7z" />
-                <path d="m10 13 5-5" />
-              </>,
-            )}
-            <span>{s.send}</span>
-          </button>
-        </footer>
-      </div>
-
-      <History st={st} ctx={ctx} open={panel} onClose={closePanel} />
-      <input ref={picker} type="file" accept="image/*" capture="environment" hidden tabIndex={-1} aria-hidden="true" onChange={onPhoto} />
+  const showQuick=!st.busy&&!live;
+  const choices=st.reviewing&&hi?[{label:'Haan, sahi hai',say:REVIEW.hi.yes},{label:'Nahi',say:REVIEW.hi.no}]:st.chips;
+  const quick=(showQuick||focusMode&&st.reviewing&&!busy)&&(st.retry||choices.length>0||st.undoState||st.note==='noSpeech')&&<div className="bn-quick">
+    {st.retry?<button className="bn-quick__btn" onClick={retryLast}>{t(s.err.retry)}</button>:choices.map((c,i)=><button key={i} className="bn-quick__btn" onClick={()=>sendChip(c.say??c.label)}>{t(c.label)}</button>)}
+    {st.note==='noSpeech'&&misses.current>=2&&!choices.length&&(['today','new_order','who_owes'] as const).map(k=><button className="bn-quick__btn" key={k} onClick={()=>sendChip(chip(k,st.lang).label)}>{t(chip(k,st.lang).label)}</button>)}
+    {st.undoState&&!st.reviewing&&!query&&<button className="bn-quick__btn" onClick={undoLast}><Undo2 size={16}/> {hi?'Galat':t(s.undo)}</button>}
+  </div>;
+  const input=<textarea tabIndex={!keyboard&&!query&&!text?-1:0} ref={field} rows={1} className="field field--open" placeholder={query?(hi?'Kuch bhi poochho':'Ask anything'):hi?'Bolo':'Message'} value={text} aria-label={query?'Search':'Message'} onChange={onInput} onKeyDown={onFieldKey}/>;
+  const rec=<div className="bn-input bn-input--rec"><span className="bn-recdot"/><span className="bn-rectime"><Timer start={recordingStarted.current}/></span><Bars live={level} count={12}/><span className="bn-rechint">{transcribing?<Live/>:hi?'Dobara dabao, bhej do':'Tap again to send'}</span></div>;
+  if(panel)return <History st={st} ctx={ctx} onClose={closePanel} search={openSearch}/>;
+  if(query){
+    const examples=hi?['Kal kya kaam hai?','Is mahine kitna aaya?',st.data.items[0]?t(st.data.items[0].name)+' ka rate?':'Kiska baaki hai?']:['What’s on tomorrow?','How much came in this month?','Who owes me?'];
+    return <div className="bn-root shell">
+      <header className="bn-header query-head">
+        <button className="bn-iconbtn" onClick={back} aria-label="Back"><ArrowLeft/></button>
+        {listening?rec:<div className="bn-input">{input}</div>}
+        <button className={'bn-mic'+(listening?' bn-mic--rec':'')} disabled={busy} aria-label="Ask" onClick={()=>text.trim()&&!listening?submit(text,'typed'):toggle()}>{text.trim()&&!listening?<Send/>:<Mic/>}</button>
+      </header>
+      <div className="bn-wall query-wall"><div className="bn-thread">
+        {result&&<div className="ba-sheet"><div className="ba-cap">{hi?'Aapne poochha':'Your question'}</div>
+          <Note strip out text={t(result.question)} time={result.time} duration={result.duration} clip={result.clip} id="query-user"/>
+          <p className="bn-text">{t(result.question)}</p><div className="ba-rule"/>
+          <div className="answer"><Avatar small/>{asking?<Live/>:<><strong className="bn-text">{t(result.answer)}</strong><PlayNote text={t(result.answer)} id="query-answer"/></>}</div>
+          {result.card&&<MessageCard flat show={result.card} ctx={ctx}/>}
+        </div>}
+        {note&&<div className="bn-bubble">{note}</div>}
+        <div className="bn-quick">{examples.map(q=><button key={q} disabled={busy||listening} className="bn-quick__btn" onClick={()=>{stopCount();putText('');void ask(q,'chip')}}>{q}</button>)}</div>
+      </div></div>
     </div>
-  );
+  }
+  if(focusMode&&!mini)return <div className="bn-root shell ba-call">
+    <div className="bn-composer parked">{input}</div>
+    <div className="call-head"><button className="bn-iconbtn" aria-label="Chat" onClick={()=>minimize(true)}><ChevronDown/></button></div>
+    <div className="call-title"><h1 className="ba-callname">{name}</h1><Timer start={callStart}/></div>
+    <div className="call-center"><Avatar/><Bars big count={12} live={level}/>
+      {busy?<Live/>:<p aria-live="polite">{t(live?.text||line)}</p>}
+      {st.reviewing&&quick}
+    </div>
+    <div className="call-controls">
+      <button aria-label={t(s.speaker)} aria-pressed={st.speaker} onClick={()=>setSpeaker(!st.speaker)}>{st.speaker?<Volume2/>:<VolumeX/>}</button>
+      <button aria-label="Mic" aria-pressed={muted} onClick={()=>{if(!muted){cancelListen();putText('')}mute(!muted)}}>{muted?<MicOff/>:<Mic/>}</button>
+      <button aria-label={t(b.end)} onClick={end}><PhoneOff/></button>
+    </div>
+  </div>;
+  const last=st.thread.at(-1);
+  const standalone=st.view&&st.view.show!==last?.card;
+  const bubble=(body:React.ReactNode,out=false)=><div className={'bn-row'+(out?' bn-row--out':'')}><div className={'bn-bubble bn-bubble--'+(out?'out':'in')}>{body}</div></div>;
+  const lastDay=last?.day??st.today;
+  const day=(date:string)=><div className="bn-day"><span>{date===st.today?(hi?'Aaj':s.today):when(date,st.lang,st.today)}</span></div>;
+  const outgoing=(value:string,voice:boolean,id:string,time?:string,duration?:number,clip?:Blob)=>voice?<Note text={t(value)} out id={id} time={time} duration={duration} clip={clip}/>:bubble(<><p className="bn-text">{t(value)}</p><div className="bn-meta">{time}<CheckCheck className="bn-tick--read" size={16}/></div></>,true);
+  return <div className="bn-root shell" onClick={onAppClick}>
+    <header className="bn-header chat-header">
+      <button className="ba-who" onClick={openPanel} aria-label="Hisaab"><Avatar/><span className="bn-header__text"><span className="bn-header__name">{t(name)}</span><span className="bn-header__status">{busy?<Live/>:blocked?'offline':'online'}</span></span></button>
+      <button aria-label="Search" className="bn-iconbtn" onClick={openSearch}><Search/></button>
+      <button aria-label={hi?'Call':t(b.call)} className="bn-iconbtn" onClick={()=>{if(!focusMode){setCallStart(performance.now());misses.current=0;mute(false);setFocusMode(true)}minimize(false)}}><Phone/></button>
+    </header>
+    <div className="bn-wall chat-wall">
+      {focusMode&&<button className="ba-hint" onClick={()=>minimize(false)}><Phone size={16}/> {name} · <Timer start={callStart}/></button>}
+      <div className="bn-thread" role="log" aria-live="polite">
+        {!st.thread.length&&day(st.today)}
+        {!st.thread.length&&!st.line&&!st.busy&&<Note text={t(intro)} id="intro" time={opened}/>}
+
+        {st.thread.map((msg,i)=>{
+          const date=msg.day??st.today;
+          const id=[date,msg.time,i].join('/');
+          const stale=!!msg.eventId&&st.activity.some(a=>a.reverses===msg.eventId);
+          return <Fragment key={id}>
+            {(i===0||date!==(st.thread[i-1]?.day??st.today))&&day(date)}
+            {msg.image&&bubble(<ChatImage file={msg.image} label={s.photo}/>,true)}
+            {msg.role==='user'?outgoing(msg.text,msg.via==='voice',id,msg.time,msg.duration,recordings.get(msg)):
+              <Note text={t(msg.text)} source={msg===last?msg.text:undefined} id={id} time={msg.time}/>}
+            {msg.card&&<MessageCard show={msg.card} ctx={ctx} time={msg.time} stale={stale}/>}
+            {stale&&bubble(t(s.undone))}
+          </Fragment>
+        })}
+        {lastDay!==st.today&&day(st.today)}
+        {st.notices.map(n=><Fragment key={n.id}>
+          <Note text={t(n.text)} id={n.id} time={opened}/>
+          {!!n.fee&&bubble(<Fee lang={st.lang} amount={n.fee} week={st.today}/>)}
+          {n.orderId&&!n.ready&&<MessageCard show={todayCard(st.data,st.today)} ctx={ctx}/>}
+          <div className="bn-quick">
+            {(n.customer||n.orderId)&&<button className="bn-quick__btn" onClick={()=>{
+              const o=st.data.orders.find(o=>o.id===n.orderId);
+              if(o){
+                const balance=balanceOf(o);
+                openCard({kind:'message',to:o.customer,text:n.ready?fixedLine('msg_order_ready',st.lang,{to:o.customer,me:profile?.name??'',balance})+(balance?' '+s.balance+' ₹'+balance:''):[o.customer,o.item,o.due,o.time,profile?.name].filter(Boolean).join(' · ')});
+              }else if(n.customer)sendChip(chip('reminder',st.lang,n.customer).say!);
+            }}>{t(b.reminder)}</button>}
+            <button className="bn-quick__btn" onClick={()=>dismissNotice(n.id)}>{t(b.later)}</button>
+          </div>
+        </Fragment>)}
+        {(st.busy||st.reviewing||st.retry)&&st.currentImage&&bubble(<ChatImage file={st.currentImage} label={s.photo}/>,true)}
+        {(st.busy||st.reviewing||st.retry)&&st.me&&outgoing(st.me,via==='voice','new',now(),undefined,latestClip.current)}
+        {st.reviewing&&bubble(<p className="bn-text">{t(st.line?.text??'')}</p>)}
+        {!st.reviewing&&st.line&&st.line.text!==last?.text&&!standalone&&<Note text={t(st.line.text)} source={st.line.text} id="reply" time={now()}/>}
+        {standalone&&st.view&&<MessageCard show={st.view.show} ctx={ctx}/>}
+        {busy&&bubble(<Live/>)}
+        {note&&bubble(note)}
+        {blocked&&bubble(t(s.err.offline))}
+        {st.pending&&bubble(<div className="attachment"><ChatImage file={st.pending.blob} label={s.photo}/><button className="ba-side" aria-label={t(s.close)} onClick={detach}><X/></button></div>,true)}
+        {live?.kind==='listen'&&live.text&&bubble(t(live.text),true)}
+        {quick}
+
+        <div ref={current}/>
+      </div>
+      {listening&&<div className="bn-composer">{rec}<button className="bn-mic bn-mic--rec" disabled={transcribing} aria-label="Send" onClick={stopListen}><Mic/></button></div>}
+      <div className={'bn-composer'+(!listening&&(keyboard||text||live?.kind==='count')?'':' parked')}>
+        <div className="bn-input"><button className="bn-iconbtn" aria-label={t(s.close)} onClick={()=>{field.current?.blur();stopCount();putText('');setKeyboard(false)}}><X/></button>{input}</div>
+        <button className="bn-mic" disabled={busy||blocked} onClick={()=>{stopCount();text.trim()||st.pending?submit(text,'typed'):startListen()}} aria-label="Send">{text.trim()||st.pending?<Send/>:<Mic/>}</button>
+        {live?.kind==='count'&&<span className="count" ref={bar}/>}
+      </div>
+      {!listening&&!keyboard&&!text&&<div className="ba-dock">
+        <button className="ba-side" aria-label="Keyboard" onClick={()=>{setKeyboard(true);field.current?.focus()}}><Keyboard/></button>
+        <button className="ba-bolo" disabled={busy||blocked} onClick={toggle}><Mic/>{hi?'Bolo':st.lang==='en'?'Speak':s.mic}</button>
+        {st.pending?<button className="ba-side" aria-label="Send" onClick={()=>submit('','typed')}><Send/></button>:<button className="ba-side" aria-label={t(s.photo)} disabled={busy} onClick={()=>picker.current?.click()}><Camera/></button>}
+      </div>}
+      <input hidden type="file" accept="image/*" ref={picker} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void addPhoto(f)}}/>
+    </div>
+  </div>;
 }

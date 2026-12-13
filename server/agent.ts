@@ -1,8 +1,10 @@
+import { searchLinks } from './search.js';
 // One turn: her words and her shop in, a stream of events out. With a key the Claude tool
 // loop runs; without one, or if a model call fails, the rule parser answers instead.
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import type { Card, Chip, State, ToolName, TurnEvent, TurnRequest } from '../shared/types.js';
+import { BUSINESS, STRINGS } from '../shared/strings.js';
 import { LANGS } from '../shared/types.js';
 import { formatDay, formatTime, isIsoDay, weekdayKey } from '../shared/dates.js';
 import { balanceOf, insights, isCosted, monthTotals } from '../shared/select.js';
@@ -35,6 +37,7 @@ const itemSchema = z.object({
     })
     .optional(),
 });
+const fieldSchema = z.object({ label: z.string().max(60), value: z.string().max(240) });
 const orderSchema = z.object({
   id: z.number().int(),
   customer: z.string(),
@@ -47,6 +50,10 @@ const orderSchema = z.object({
   paid: money,
   status: z.enum(['open', 'delivered', 'cancelled']),
   note: z.string().optional(),
+  fulfilled: money.optional(), refundDue: money.optional(), advanceKept: z.boolean().optional(),
+  ready: z.string().optional(), estimate: z.boolean().optional(), created: z.string().optional(),
+  opening: z.boolean().optional(), planId: z.number().int().optional(), period: z.string().optional(),
+  customerFields: z.array(fieldSchema).optional(),
 });
 const entrySchema = z.object({
   id: z.string(),
@@ -54,9 +61,19 @@ const entrySchema = z.object({
   kind: z.enum(['in', 'out']),
   amount: money,
   note: z.string(),
+  method: z.enum(['cash', 'upi']).optional(),
+  refund: z.boolean().optional(),
   orderId: z.number().int().optional(),
 });
+const iso = z.string().refine(isIsoDay);
 const stateSchema = z.object({
+  festivals: z.array(z.object({ name: z.string(), day: iso })).optional(),
+  plans: z.array(z.object({
+    id: z.number().int(), customer: z.string(), item: z.string(), start: iso, end: iso.optional(),
+    fee: z.number().positive(), time: z.string().optional(), hours: z.number().positive().optional(),
+    days: z.array(z.number().int().min(0).max(6)), pauses: z.array(z.object({ from: iso, until: iso })),
+  })).optional(),
+  customers: z.array(z.object({ name: z.string().max(100), updated: z.string().refine(isIsoDay), fields: z.array(fieldSchema) })).optional(),
   profile: z
     .object({
       name: z.string(),
@@ -65,6 +82,9 @@ const stateSchema = z.object({
       kind: z.enum(['goods', 'service']),
       upi: z.string().optional(),
       hourlyRate: money.optional(),
+      schedule: z.enum(['deadline','slot']).optional(), repeat: z.boolean().optional(),
+      started: iso.optional(), assistant: z.string().max(60).optional(),
+      voice: z.enum(['female','male']).optional(), tone: z.enum(['respectful','casual']).optional(),
     })
     .nullable(),
   items: z.array(itemSchema),
@@ -85,6 +105,11 @@ export const photoSchema = z.object({
 
 export const turnRequestSchema = z.object({
   text: z.string().trim().min(1).max(2000),
+  activity: z.array(z.object({
+    id: z.number().int(), day: z.string().refine(isIsoDay), time: z.string().max(5), reverses: z.number().int().optional(), automatic:z.boolean().optional(),
+    removed: z.array(entrySchema), recorded: z.array(entrySchema),
+    jobs: z.array(z.object({ id: z.number(), customer: z.string(), item: z.string(), paid: money, due: money, status:z.string().optional(),refundDue:money.optional(),fulfilled:money.optional(),ready:iso.optional(),removed: z.boolean() })),
+  })).max(8).optional(),
   via: z.enum(['voice', 'chip', 'typed']).catch('typed'),
   history: z
     .array(z.object({ role: z.enum(['user', 'assistant']), text: z.string() }))
@@ -92,11 +117,7 @@ export const turnRequestSchema = z.object({
     .transform((h) => h.slice(-12)),
   state: stateSchema,
   undoState: stateSchema.nullish().transform((s) => s ?? undefined),
-  // A photo that is not valid is dropped, not a reason to refuse her words.
-  photo: photoSchema
-    .nullish()
-    .catch(undefined)
-    .transform((p) => p ?? undefined),
+  photo: photoSchema.nullish().transform(p => p ?? undefined),
   lang: z.enum(LANGS as [string, ...string[]]).catch('hi') as unknown as z.ZodType<TurnRequest['lang']>,
   today: z.string().refine(isIsoDay),
   now: z
@@ -289,7 +310,7 @@ export function replyIn(text: string, lang: TurnRequest['lang']): string {
 export function stateBlock(state: State, ctx: Ctx): string {
   const month = monthTotals(state, ctx.today);
   const orders = state.orders
-    .filter((o) => o.status === 'open' || balanceOf(o) > 0)
+    .slice().sort((a,b) => Number(!!(a.refundDue || balanceOf(a) || a.status==='open')) - Number(!!(b.refundDue || balanceOf(b) || b.status==='open')))
     .slice(-30)
     .map((o) => ({
       id: o.id,
@@ -298,6 +319,7 @@ export function stateBlock(state: State, ctx: Ctx): string {
       qty: o.qty,
       due: o.due,
       due_label: formatDay(o.due, ctx.lang, ctx.today),
+      note: o.note, advance_kept:o.advanceKept, opening:o.opening, plan_id:o.planId, fulfilled: o.fulfilled, refund_due: o.refundDue, estimate: o.estimate, period: o.period, ready: o.ready,
       ...(o.time ? { time: o.time, time_label: formatTime(o.time, ctx.lang), hours: o.hours ?? 1 } : {}),
       total: o.total,
       paid: o.paid,
@@ -315,11 +337,14 @@ export function stateBlock(state: State, ctx: Ctx): string {
         unit: i.unit,
         price: i.price,
         ...(i.unitCost !== undefined ? { cost: i.unitCost } : {}),
-        ...(p && i.sheet ? { saved_per_unit: p.profitPerUnit, earns_per_hour: p.perHour, batch_units: i.sheet.units, batch_hours: i.sheet.hours } : {}),
+        ...(p && i.sheet ? { saved_per_unit: p.profitPerUnit, earns_per_hour: p.perHour, batch_units: i.sheet.units, batch_hours: i.sheet.hours, materials:i.sheet.lines } : {}),
         ...(i.sheet && !i.sheet.lines.length ? { hours: i.sheet.hours } : {}),
       };
     }),
     orders,
+    plans: state.plans, festivals: state.festivals,
+    customers_with_saved_details: state.customers?.map(c => c.name),
+    recent_changes_oldest_first: ctx.activity?.slice(-8),
     month: { came_in: month.in, spent: month.out, still_owed_to_her: month.pending },
     insights: insights(state, ctx.today),
     can_undo: !!ctx.undoState,
@@ -391,9 +416,11 @@ function demoTurn(req: TurnRequest, emit: Emit, fellBack: boolean, error?: strin
 
 /** Runs one validated turn. Never throws: a model failure falls back to the rule parser. */
 export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: string; forceDemo?: boolean } = {}): Promise<TurnTrace> {
+  const b = BUSINESS[req.lang];
+  if (!req.photo && [b.kept,b.returned].some(k => req.text.replace(/ #\d+$/, '') === k)) return demoTurn(req,emit,false);
   if (opts.forceDemo || !hasKey()) return demoTurn(req, emit, false);
 
-  const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState };
+  const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState, activity: req.activity };
   const model = opts.model || process.env.SAATHI_MODEL?.trim() || DEFAULT_MODEL;
   const block = stateBlock(req.state, ctx);
   const history = priorHistory(req);
@@ -407,6 +434,9 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
   // Said last, where the reply is about to be written: the few habits that make her sound like a person.
   const reminder = `<reminder>Spoken aloud: at most two short sentences, under 30 words; a third only for advice or an explanation she asked for. Begin differently from every line in said_before, with a different sentence shape, and not with her name. For a greeting, thanks, small talk, a joke or a feeling: no rupee figures, and at most one passing mention of her work, often none.</reminder>`;
   const closing = `${saidBefore}\n${reminder}\n${replyTag}`;
+  const userText = req.photo && req.text === STRINGS[req.lang].photo
+    ? 'Read this page. Extract legible details in the original units. For clear named measurements, a written order or a rate sheet propose the appropriate tool in one turn. Otherwise summarize what you see and ask one short question. Do not post screenshot payments.'
+    : req.text;
   const messages: Anthropic.MessageParam[] = [
     ...history.map((m) => ({ role: m.role, content: m.text })),
     {
@@ -415,15 +445,20 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
         ? [
             { type: 'text', text: `<state>${block}</state>\n\nShe attached this photo, then spoke:` },
             { type: 'image', source: { type: 'base64', media_type: req.photo.mime, data: req.photo.data } },
-            { type: 'text', text: `${req.text}\n\n${closing}` },
+            { type: 'text', text: `${userText}\n\n${closing}` },
           ]
         : `<state>${block}</state>\n\n${req.text}\n\n${closing}`,
     },
   ];
   let languageRetries = 0;
+  const deadline = Date.now() + MODEL_TIMEOUT_MS;
+  let attempts = 0;
   const callModel = async (talkOnly = false) => {
-    const send = () =>
-      getClient().messages.create(
+    const send = async () => {
+      const started = Date.now();
+      if (started >= deadline || attempts >= MAX_MODEL_CALLS) throw new Error('turn budget exhausted');
+      attempts++;
+      const response = await getClient().messages.create(
         {
           model,
           max_tokens: 1024,
@@ -434,8 +469,14 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
           ...(talkOnly ? { tool_choice: { type: 'none' as const } } : {}),
           messages,
         },
-        { timeout: MODEL_TIMEOUT_MS, maxRetries: 0 },
+        { timeout: deadline - started, maxRetries: 0 },
       );
+      const u = response.usage;
+      console.info('[saathi] usage', JSON.stringify({ model, attempt: attempts, ms: Date.now() - started,
+        input: u.input_tokens, output: u.output_tokens, cacheWrite: u.cache_creation_input_tokens ?? 0,
+        cacheRead: u.cache_read_input_tokens ?? 0 }));
+      return response;
+    };
     try {
       return await send();
     } catch (e) {
@@ -447,7 +488,8 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
 
   let state = req.state;
   const calls: ToolCall[] = [];
-  const facts: string[] = [block, plainFacts(req.state, ctx), req.text, ...history.map((m) => m.text)];
+  const applied = new Map<string,Record<string,unknown>>();
+  const facts: string[] = [stateBlock(req.state, { ...ctx, activity: undefined }), plainFacts(req.state, ctx), req.text, ...history.map((m) => m.text)];
   let lastCard: Card | undefined;
   let lastChips: Chip[] = [];
   let say = '';
@@ -510,9 +552,28 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
       messages.push({ role: 'assistant', content: res.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const use of uses) {
+        if (use.name === 'undo' && (uses.length > 1 || calls.length > 0)) {
+          results.push({ type: 'tool_result', tool_use_id: use.id, content: 'Use undo alone in a separate turn.', is_error: true });
+          continue;
+        }
         if (isToolName(use.name)) emit({ type: 'doing', tool: use.name });
+        const signature = JSON.stringify([use.name,use.input],(_,v)=>v && typeof v==='object' && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
+        const prior=applied.get(signature);
+        if(prior){
+          results.push({type:'tool_result',tool_use_id:use.id,content:JSON.stringify({...prior,already_applied_this_turn:true})});
+          continue;
+        }
         let out = runTool(use.name, state, use.input, ctx);
-        if (out.ask) {
+        if (req.photo && (use.name==='record_payment' || out.state.ledger.some(e=>(e.kind==='in'||e.refund) && !state.ledger.includes(e)))) {
+          out={state,result:{error:'Image evidence cannot verify money received. Ask her to state the payment separately without the image.'}};
+        }
+        if (out.card?.kind==='poster' && req.photo && out.card.variant==='product' && !out.card.photoMode) out.card.photoMode='generate';
+        if (out.card?.kind==='links' && !calls.some(c=>c.name==='find_tutorial')) {
+          await searchLinks(out.card,deadline-Date.now());
+          out.result = {query:out.card.query, source_links:out.card.results?.map(r=>new URL(r.url).hostname) ?? [], search_links_available:true};
+        }
+        if (out.ask && !out.result.error) {
           // The question and its options must be in her language too. Saved names stay as saved.
           const saved = new Set([...state.orders.map((o) => o.customer.trim()), ...state.items.flatMap((i) => [i.name, i.unit])]);
           const off = (o: string) => !saved.has(o.trim()) && wrongScript(o, want.script);
@@ -526,6 +587,10 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
             }
           }
         }
+        if (use.name === 'undo' && out.state !== state) {
+          out.result = { restored: true, current: JSON.parse(stateBlock(out.state, { ...ctx, activity: undefined, undoState: undefined })) };
+        }
+        if (out.state!==state) applied.set(signature,out.result);
         state = out.state;
         calls.push({ name: use.name, input: use.input, result: out.result });
         const json = JSON.stringify(out.result);
@@ -538,13 +603,14 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
         if (out.ask) asked = out.ask;
         results.push({ type: 'tool_result', tool_use_id: use.id, content: json, ...(out.result.error !== undefined ? { is_error: true } : {}) });
       }
+      if (calls.some(c => c.name === 'undo' && c.result.restored)) { say = line('undone', req.lang); break; }
       if (asked) break;
       // The reminder rides with the tool results, where the reply is about to be written.
       messages.push({ role: 'user', content: [...results, { type: 'text', text: closing }] });
     }
   } catch (e) {
     error = e instanceof Anthropic.APIError ? `api ${e.status ?? ''} ${e.name}` : e instanceof Error ? e.message : 'unknown';
-    console.error(`[saathi] model call failed (${error}); using the rule parser`);
+    console.error('[saathi] model call failed', e instanceof Anthropic.APIError ? e.status : 'unavailable');
     // Nothing has run yet: let the rule parser take the whole turn.
     if (!calls.length) return demoTurn(req, emit, true, error);
     say = '';
@@ -582,7 +648,7 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
     say = asked.question || fallback();
     chips = asked.options.map((label) => ({ label }));
   } else {
-    if (!say) say = fallback();
+    if (!say || (sumRetried && !calls.length)) say = fallback();
     else {
       // In plain conversation, with no tool called, a number that is not written as money is
       // general knowledge (a year, a quantity in a recipe) and is hers to hear. Money is always checked.
@@ -596,7 +662,7 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
       // back once to be said again without it, in the same voice, rather than swapping in a canned line.
       if (missing.length && !error && lastStop === 'end_turn') {
         guardRewrites++;
-        console.warn(`[saathi] guard asked for a rewrite; numbers not in the facts: ${missing.join(', ')}. It was: ${say}`);
+        console.warn('[saathi] guard requested rewrite');
         try {
           messages.push({ role: 'assistant', content: say });
           messages.push({
@@ -618,12 +684,12 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
             if (missing.length && !calls.length && !moneyNumbers(say).some((n) => missing.includes(n))) missing = [];
           }
         } catch (e) {
-          console.error('[saathi] guard rewrite failed', e instanceof Error ? e.message : e);
+          console.error('[saathi] guard rewrite failed');
         }
       }
       if (missing.length) {
         const g = guardSay(say, facts, fallback, true);
-        console.warn(`[saathi] guard cut a reply; numbers not in the facts: ${g.missing.join(', ')}. It was: ${say}`);
+        console.warn('[saathi] guard removed unsupported numbers');
         guardReplaced = true;
         say = g.say;
       }
@@ -641,12 +707,16 @@ export async function runTurn(req: TurnRequest, emit: Emit, opts: { model?: stri
 
   // Notes that survived the second try are never spoken.
   if (!asked && looksLikeNotes(say)) {
-    console.warn(`[saathi] reply read like notes and was replaced. It was: ${say}`);
+    console.warn('[saathi] replaced planning text');
     guardReplaced = true;
     say = fallback();
   }
   say = tidy(say, want.script);
   const wrote = state !== req.state;
+  if (!wrote && !asked && /(?:^(?:saved|recorded|booked|updated|logged)[.! ]*$|\b(?:i(?:'ve| have)? (?:saved|recorded|added|logged|booked|updated)|saved it|booking confirmed|likh liya|darj kar diya|save kar diya)\b|लिख लिया|दर्ज कर दिया|सेव कर दिया|नोंद केली|નોંધી લીધું|ਲਿਖ ਲਿਆ|சேமித்தேன்|నమోదు చేశాను)/iu.test(say)) {
+    guardReplaced=true;
+    say=fallback();
+  }
   emit({ type: 'say', text: say });
   emit({ type: 'chips', chips });
   emit({ type: 'state', state, wrote });

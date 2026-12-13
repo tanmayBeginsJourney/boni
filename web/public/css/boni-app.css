@@ -1,0 +1,47 @@
+/* Boni app screens: the screen-level classes (prefix ba-) that sit on top of boni-kit.css (prefix bn-). Load this last. */
+.bn-root a{text-decoration:none;color:inherit}
+.bn-root a:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.bn-root p,.bn-root h1{margin:0}
+/* header: avatar and name are one tap target that opens Hisaab */
+.ba-who{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;height:var(--tap-min);border-radius:var(--radius-full)}
+.ba-who .bn-header__name,.ba-who .bn-header__status{display:block}
+/* transcript under a voice note */
+.ba-said{margin-top:6px;padding-top:6px;border-top:1px dashed rgba(0,0,0,0.16);font-size:14px;line-height:20px;color:var(--text)}
+/* forward a customer-facing card */
+.ba-fwd{display:flex;align-items:center;justify-content:center;gap:var(--space-2);width:100%;height:44px;margin-top:var(--space-1);font-size:15px;line-height:20px;font-weight:600;color:var(--text)}
+.ba-sheet .ba-fwd{border:1px solid var(--line);border-radius:var(--radius-md);margin-top:var(--space-2)}
+/* bottom bar: keyboard, Bolo, camera */
+.ba-dock{display:flex;align-items:center;justify-content:center;gap:20px;padding:var(--space-2) var(--space-3) var(--space-4)}
+.ba-side{width:var(--tap-min);height:var(--tap-min);border-radius:var(--radius-full);background:var(--surface);box-shadow:var(--shadow-bubble);display:grid;place-items:center;color:var(--text-muted);flex:none}
+.bn-root .ba-bolo{display:inline-flex;align-items:center;gap:var(--space-2);height:var(--mic-size);padding:0 28px 0 22px;border-radius:var(--radius-full);background:var(--ink);color:var(--yellow-300);font-size:17px;line-height:22px;font-weight:600;box-shadow:var(--shadow-float)}
+/* query mode sheet */
+.ba-sheet{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border-radius:var(--radius-xl);background:var(--surface);box-shadow:var(--shadow-bubble)}
+.ba-cap{font-size:12px;line-height:16px;color:var(--text-muted)}
+.ba-strip{align-self:flex-end;padding:7px 10px 6px;border-radius:var(--radius-lg);border-top-right-radius:var(--radius-xs);background:var(--bubble-out)}
+.ba-rule{height:1px;background:var(--line)}
+/* Hisaab: tabs and plain lists */
+.ba-tabs{display:flex;gap:var(--space-2);padding:var(--space-3);overflow:hidden;border-bottom:1px solid var(--line);background:var(--surface);flex:none}
+.bn-root .ba-tab{display:inline-flex;align-items:center;flex:none;height:44px;padding:0 18px;border-radius:var(--radius-full);border:1px solid var(--line);background:var(--surface);font-size:15px;line-height:20px;font-weight:600;color:var(--text);white-space:nowrap}
+.bn-root .ba-tab.is-on{background:var(--ink);border-color:var(--ink);color:var(--yellow-300)}
+.ba-info{flex:1;min-height:0;font-family:var(--font-display)}
+.ba-block{margin:var(--space-4) var(--space-4) var(--space-1);padding:var(--space-3) var(--space-4);border-radius:var(--radius-md);background:var(--yellow-100)}
+.ba-lab{font-size:12px;line-height:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:var(--space-1)}
+.ba-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
+.ba-three span{display:block;font-size:14px;line-height:20px;color:var(--text-muted)}
+.ba-three b{display:block;font-size:20px;line-height:26px;font-weight:700;color:var(--text)}
+.ba-big{font-size:20px;line-height:26px;font-weight:600;color:var(--text)}
+.ba-sec{display:flex;justify-content:space-between;align-items:center;padding:var(--space-4) var(--space-4) 6px;font-size:12px;line-height:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
+.ba-rowi{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);border-top:1px solid var(--line)}
+.ba-main{flex:1;min-width:0}
+.ba-name{display:block;font-size:17px;line-height:22px;font-weight:600;color:var(--text)}
+.ba-sub{display:block;font-size:14px;line-height:20px;color:var(--text-muted)}
+.ba-time{flex:none;width:60px;font-size:16px;line-height:22px;font-weight:700;color:var(--text)}
+.ba-right{display:inline-flex;align-items:center;gap:var(--space-2);flex:none}
+.ba-amt{font-size:18px;line-height:22px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--text)}
+.ba-naap{padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md)}
+.bn-root .ba-hint{display:block;flex:none;padding:var(--space-4);border-top:1px solid var(--line);text-align:center;font-size:14px;line-height:20px;color:var(--text-muted)}
+/* call mode: a brand surface, so halftone and no doodles */
+.ba-call::after{content:"";position:absolute;inset:72% 0 0 0;background-image:radial-gradient(circle,var(--ink) 1.6px,rgba(0,0,0,0) 2px);background-size:9px 9px;opacity:.16;-webkit-mask:linear-gradient(to bottom,rgba(0,0,0,0),#000);mask:linear-gradient(to bottom,rgba(0,0,0,0),#000)}
+.ba-callname{font-family:var(--font-display);font-size:28px;line-height:32px;font-weight:700;color:var(--text)}
+.ba-bigwave{display:flex;align-items:center;gap:6px;height:150px;margin:var(--space-6) 0}
+.ba-bigwave i{display:block;width:10px;border-radius:var(--radius-full);background:var(--ink)}

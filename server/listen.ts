@@ -22,13 +22,13 @@ export async function transcribe(audio: Blob, lang: Lang | undefined): Promise<s
   try {
     const res = await fetch(STT_URL, { method: 'POST', headers: { 'xi-api-key': key }, body: form, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) {
-      console.warn(`listen: ${res.status} ${(await res.text()).slice(0, 200)}`);
+      console.warn(`listen: ${res.status}`);
       return null;
     }
     const body = (await res.json()) as { text?: string };
     return (body.text ?? '').replace(/\s+/g, ' ').trim();
   } catch (err) {
-    console.warn(`listen: ${(err as Error).message}`);
+    console.warn(`listen: unavailable`);
     return null;
   }
 }

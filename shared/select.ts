@@ -1,10 +1,10 @@
 // Pure selectors over State. The browser builds the home screen from these with no model call.
 import type { CardOf, Insight, Item, Order, State } from './types.js';
-import { addDays, diffDays } from './dates.js';
+import { addDays, diffDays, occurs } from './dates.js';
 import { profitAt } from './pricing.js';
 
 export function balanceOf(order: Order): number {
-  if (order.status === 'cancelled') return 0;
+  if (order.estimate || order.status === 'cancelled') return 0;
   return Math.max(0, order.total - order.paid);
 }
 
@@ -34,6 +34,12 @@ export function monthTotals(state: State, today: string): { in: number; out: num
 export function todayCard(state: State, today: string, days = 7): CardOf<'today'> {
   const open = state.orders.filter((o) => o.status === 'open');
   const last = addDays(today, days);
+  for (const plan of state.plans ?? []) {
+    for (let due=today;due<=last;due=addDays(due,1)) {
+      if (occurs(plan,due)) open.push({id:-plan.id,planId:plan.id,customer:plan.customer,item:plan.item,qty:1,
+        total:0,paid:0,status:'open',due,time:plan.time,hours:plan.hours});
+    }
+  }
   return {
     kind: 'today',
     date: today,
@@ -56,6 +62,13 @@ export function ledgerCard(state: State, today: string): CardOf<'ledger'> {
 
 export function customersCard(state: State): CardOf<'customers'> {
   const rows = new Map<string, { name: string; orders: number; paid: number; balance: number }>();
+  for (const c of state.customers ?? []) {
+    rows.set(customerKey(c.name), { name: c.name, orders: 0, paid: 0, balance: 0 });
+  }
+  for (const p of state.plans ?? []) {
+    const key=customerKey(p.customer);
+    if (!rows.has(key)) rows.set(key,{name:p.customer,orders:0,paid:0,balance:0});
+  }
   for (const o of state.orders) {
     if (o.status === 'cancelled') continue;
     const key = customerKey(o.customer);

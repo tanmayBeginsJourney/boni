@@ -1,6 +1,8 @@
-// The thirteen tools. Each one is pure: (state, input, ctx) -> new state, a card, and a
+// Business tools. Each one is pure: (state, input, ctx) -> new state, a card, and a
 // compact result the model reads. A tool never throws; when it cannot act it returns
 // { error } and leaves state unchanged. The demo brain calls the same functions.
+import { PERSONAL, BUSINESS, methodLabel, STRINGS, money, REVIEW } from '../shared/strings.js';
+import { monthlyJobs, occurs, overlaps, shopping, statement, weekly, paymentTotals } from '../shared/business.js';
 import { z } from 'zod';
 import type { Card, Chip, Entry, Item, Lang, Order, State, ToolName } from '../shared/types.js';
 import { addDays, formatDay, formatTime, resolveDay, weekdayKey } from '../shared/dates.js';
@@ -19,7 +21,7 @@ import { balanceOf, catalogCard, customerKey, customersCard, insights, isCosted,
 import { itemId } from '../shared/seed.js';
 import { chip, line, type LineKey } from '../shared/lines.js';
 
-export type Ctx = { today: string; now: string; lang: Lang; undoState?: State };
+export type Ctx = { today: string; now: string; lang: Lang; undoState?: State; activity?: import('../shared/activity.js').Activity[] };
 
 export type ToolOut = {
   state: State;
@@ -156,6 +158,8 @@ function owingNames(state: State): string[] {
 }
 
 function noCustomer(state: State, ctx: Ctx, asked: string): ToolOut {
+  const matches = [...new Set([...state.orders.map(o=>o.customer),...(state.customers ?? []).map(c=>c.name)])].filter(n=>fold(n).includes(fold(asked)));
+  if (asked && matches.length>1) return {...fail(state,ctx,'err_bad_input','Multiple customers. Ask which one.'),ask:{question:PERSONAL[ctx.lang].choose,options:matches.slice(0,4)}};
   const names = owingNames(state);
   if (!names.length) return fail(state, ctx, 'err_no_customer_none', `No customer called "${asked}" was found in her orders.`);
   return fail(state, ctx, 'err_no_customer', `No single customer matches "${asked}". Customers with a balance: ${names.join(', ')}. Ask which one.`, {
@@ -176,7 +180,11 @@ function parseTime(t: string | undefined): string | null {
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
 /** Another open appointment that day whose time overlaps [time, time + hours). */
-function clashWith(state: State, due: string, time: string, hours: number, ignoreId?: number): Order | null {
+function clashWith(state: State, due: string, time: string, hours: number, ignoreId?: number): Pick<Order,'customer'|'time'|'hours'> | null {
+  for (const plan of state.plans ?? []) {
+    if (plan.time && occurs(plan, due) && overlaps(plan.time, plan.hours ?? 1, time, hours))
+      return { customer: plan.customer, time: plan.time, hours:plan.hours };
+  }
   const start = minutes(time);
   const end = start + hours * 60;
   for (const o of state.orders) {
@@ -200,7 +208,7 @@ function orderResult(o: Order, ctx: Ctx) {
     total: o.total,
     paid: o.paid,
     balance: balanceOf(o),
-    status: o.status,
+    status: o.status, fulfilled: o.fulfilled, remaining: o.qty - (o.fulfilled ?? 0), refund_due: o.refundDue ?? 0, estimate: o.estimate, ready: o.ready,
   };
 }
 
@@ -226,6 +234,11 @@ const saveProfile = def({
   description:
     'Create or update her shop profile. Call it as soon as she tells you her name, town and what she makes or does, and whenever she gives a UPI ID or corrects any of these. Only pass the fields she said.',
   schema: z.object({
+    schedule: z.enum(['slot','deadline']).optional(),
+    repeat: z.boolean().optional(),
+    assistant: z.string().trim().min(1).max(60).optional(),
+    voice: z.enum(['female','male']).optional(),
+    tone: z.enum(['respectful','casual']).optional(),
     name: z.string().optional().describe('Her first name, as she said it'),
     town: z.string().optional(),
     work: z.string().optional().describe('What she makes or does, e.g. "आम का अचार", "मेहंदी और पार्लर"'),
@@ -238,6 +251,11 @@ const saveProfile = def({
     if (!name) return fail(state, ctx, 'err_need_name', 'Her name is missing. Ask her name.');
     const profile = {
       ...(prev ?? {}),
+      started: prev?.started ?? ctx.today,
+      schedule: input.schedule ?? prev?.schedule ?? (/parlo[u]?r|salon|mehndi|electric|repair|plumb|पार्लर|मेहंदी/i.test(input.work ?? '') ? 'slot' : 'deadline'),
+      repeat: input.repeat ?? prev?.repeat ?? /tiffin|tuition|milk delivery|टिफिन/i.test(input.work ?? ''),
+      assistant: input.assistant ?? prev?.assistant,
+      voice: input.voice ?? prev?.voice, tone: input.tone ?? prev?.tone,
       name,
       town: (input.town ?? prev?.town ?? '').trim(),
       work: (input.work ?? prev?.work ?? '').trim(),
@@ -274,11 +292,13 @@ const priceBatch = def({
       .min(1),
     hours: z.number().positive().optional().describe('Hours of her work on this batch, only if she said them'),
     margin_pct: z.number().min(0).max(300).optional().describe('Leave out unless she names a margin. Default 30.'),
+    another_batch: z.boolean().optional().describe('True only when she explicitly made a separate additional batch of the same item on this day.'),
     target_profit: z.number().positive().optional().describe('Rupees she wants to keep from the whole batch after costs. The price is set to earn exactly this.'),
     price: z.number().positive().optional().describe('The selling price per piece, only when she names it herself.'),
   }),
   run(state, input, ctx) {
     const name = input.item.trim();
+    if (!name) return fail(state,ctx,'err_bad_input','Name the product.');
     const existing = findItem(state, name);
     const id = existing?.id ?? itemId(name);
     const lines = input.lines.map((l) => ({ label: l.label.trim(), amount: rupees(l.amount), ...(l.packing ? { packing: true } : {}) }));
@@ -300,7 +320,7 @@ const priceBatch = def({
       sheet: { units: input.units, hours, marginPct: c.marginPct, lines },
     };
     const entry: Entry = {
-      id: `out:${id}:${ctx.today}`,
+      id: `out:${id}:${ctx.today}` + (input.another_batch ? ':'+entryId(state.ledger) : ''),
       date: ctx.today,
       kind: 'out',
       amount: rupees(c.batchCost),
@@ -343,6 +363,8 @@ const priceService = def({
     material: z.number().min(0).optional().describe('Rupees of material used on one job. Default 0.'),
     travel: z.number().min(0).optional().describe('Rupees of travel for one job. Default 0.'),
     difficulty: z.enum(['simple', 'medium', 'heavy']).optional().describe('heavy for bridal or very detailed work. Default simple.'),
+    labour: z.number().nonnegative().optional().describe('Flat labour charge when she names one for this entire job'),
+    price: z.number().positive().optional().describe('Final selling price if stated'),
     hourly_rate: z.number().positive().optional().describe('Only if she says what she wants to earn per hour'),
   }),
   run(state, input, ctx) {
@@ -354,7 +376,8 @@ const priceService = def({
     const given = input.hourly_rate ?? state.profile?.hourlyRate;
     const hourlyRate = rupees(given ?? DEFAULT_HOURLY_RATE);
     const assumedRate = given === undefined;
-    const price = timeBased({ material, travel, hours: input.hours, hourlyRate, difficulty });
+    const suggested = input.labour==null ? timeBased({material,travel,hours:input.hours,hourlyRate,difficulty}) : Math.ceil((material+travel+input.labour)/10)*10;
+    const price = input.price==null ? suggested : rupees(input.price);
     const item: Item = {
       id: existing?.id ?? itemId(name),
       name: existing?.name ?? name,
@@ -371,7 +394,7 @@ const priceService = def({
       result: {
         saved: true,
         item: item.name,
-        price,
+        price, suggested, keeps:price-material-travel, labour:input.labour,
         hours: input.hours,
         material,
         travel,
@@ -393,6 +416,7 @@ const setPrice = def({
   schema: z.object({
     item: z.string().optional().describe('Item name. Reuse the exact name from state items when it exists. Leave out to mean her only item or the one priced last.'),
     price: z.number().positive().optional().describe('Exact new price in rupees'),
+    material: z.object({label:z.string().trim().min(1),amount:z.number().int().positive()}).optional().describe('Replace a known ingredient cost and recompute margin at existing selling price, no new spend.'),
     step: z.enum(['up', 'down']).optional(),
     unit: z.string().optional().describe('Only for a new item sold by the piece'),
     remove: z.boolean().optional(),
@@ -402,6 +426,17 @@ const setPrice = def({
     const name = (input.item ?? fallbackItem?.name ?? '').trim();
     if (!name) return fail(state, ctx, 'err_bad_input', 'Which item? Use ask, with her item names as options.');
     const existing = findItem(state, name);
+    if (input.material) {
+      if (!existing?.sheet || input.step || input.remove || input.price!=null) return fail(state,ctx,'err_bad_input','Which saved batch and material?');
+      const sheet=existing.sheet, material=input.material;
+      const match = sheet.lines.filter(l=>fold(l.label)===fold(material.label));
+      if (match.length!==1) return fail(state,ctx,'err_bad_input','Choose one material from this sheet.');
+      const lines=sheet.lines.map(l=>l===match[0]?{...l,amount:material.amount}:l);
+      const c=costPlus({...sheet,lines});
+      const item={...existing,unitCost:c.unitCost,sheet:{...sheet,lines}};
+      const next={...state,items:upsertItem(state.items,item)};
+      return {state:next,card:priceCard(item),result:{saved:true,item,profit:profitAt(c.unitCost,item.price,sheet.units,sheet.hours),suggested_price:c.price}};
+    }
     if (input.remove) {
       if (!existing) return fail(state, ctx, 'err_no_item', `"${name}" is not in her price list.`, { item: name });
       const next = { ...state, items: state.items.filter((i) => i.id !== existing.id) };
@@ -463,6 +498,80 @@ const setPrice = def({
 });
 
 // ------------------------------------------------------------------- add_order
+const setRates = def({
+  name: 'set_rates',
+  description: 'Add or change exact prices from a spoken or photographed rate list in one operation. Only include clearly readable names and amounts, ask about unclear rows first. Unlisted offerings stay unchanged.',
+  schema: z.object({ rates: z.array(z.object({
+    name: z.string().trim().min(1).max(60),
+    price: z.number().int().positive().max(10000000),
+  })).min(1).max(20) }),
+  run(state, input, ctx) {
+    const items = [...state.items];
+    const seen = new Set<string>();
+    for (const rate of input.rates) {
+      const key = fold(rate.name);
+      const id = itemId(rate.name);
+      const index = items.findIndex(i => fold(i.name) === key);
+      if (!key || seen.has(key) || (index < 0 && items.some(i => i.id === id))) {
+        return fail(state, ctx, 'err_bad_input', 'Conflicting rate names. Ask for a distinct name for each service.');
+      }
+      seen.add(key);
+      if (index < 0) items.push({ id, ...rate, unit: '' });
+      else items[index] = { ...items[index], price: rate.price };
+    }
+    const next = { ...state, items };
+    return { state: next, card: catalogCard(next), result: { saved: true, rates: input.rates }, chips: [chip('rate_card', ctx.lang)] };
+  },
+});
+
+const customerDetails = def({
+  name: 'customer_details',
+  description: 'Read an exact customer by name, or merge only explicitly stated details such as measurements, preferences, delivery address or appliance. Use for handwritten notes too. Omit fields to recall. Use the same field labels when editing. Never guess missing digits or units. Never save payment or card credentials here.',
+  schema: z.object({
+    customer: z.string().trim().min(1).max(100),
+    fields: z.array(z.object({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(240) })).min(1).max(30).optional(),
+  }),
+  run(state, input, ctx) {
+    const records = state.customers ?? [];
+    const key = fold(input.customer);
+    const known = records.find(c => fold(c.name) === key);
+    const names = [...new Set([...records.map(c => c.name), ...state.orders.map(o => o.customer)])];
+    const exact = names.find(n => fold(n) === key);
+    const matches = names.filter(n => fold(n).includes(key));
+    if (!exact && matches.length > 1) return noCustomer(state,ctx,input.customer);
+    if (!input.fields) {
+      const match = known ?? records.find(c => c.name === matchName(names, input.customer));
+      if (!match) return fail(state, ctx, 'err_bad_input', 'No saved details for that customer. Ask for details.');
+      return { state, result: { customer: match }, card: { kind: 'details', customer: match } };
+    }
+    const fields = new Map(known?.fields.map(f => [fold(f.label), f]));
+    const seen = new Set<string>();
+    for (const f of input.fields) {
+      const label = fold(f.label);
+      if (seen.has(label)) return fail(state, ctx, 'err_bad_input', 'Repeated label. Ask which value to keep.');
+      fields.set(label, f);
+      seen.add(label);
+    }
+    const customer = { name: known?.name ?? exact ?? input.customer, updated: ctx.today, fields: [...fields.values()] };
+    const next = { ...state, customers: [...records.filter(c => c !== known), customer] };
+    return { state: next, result: { saved: true, customer }, card: { kind: 'details', customer } };
+  },
+});
+
+const paymentMethod = z.enum(['cash', 'upi']).optional().describe('Only if explicitly mentioned. Never ask for this.');
+
+const recordExpense = def({
+  name: 'record_expense',
+  description: 'Log an actual business overhead paid today, e.g. rent, electricity or transport. Never use for a quote, price calculation, client payment or material already counted in a batch.',
+  schema: z.object({ note: z.string().trim().min(1).max(120), amount: z.number().int().positive().safe(), method: paymentMethod }),
+  run(state, input, ctx) {
+    const entry: Entry = { id: entryId(state.ledger), kind: 'out', date: ctx.today, ...input };
+    const next = { ...state, ledger: [...state.ledger, entry] };
+    const card = ledgerCard(next, ctx.today);
+    return { state: next, card, result: { saved: true, entry, monthOut: card.out, monthNet: card.saved } };
+  },
+});
+
 const addOrder = def({
   name: 'add_order',
   description:
@@ -475,11 +584,15 @@ const addOrder = def({
     time: z.string().optional().describe('HH:MM, 24 hour, only for appointments. "दोपहर 2 बजे" is 14:00.'),
     hours: z.number().positive().optional().describe('Length of the appointment, if she says it'),
     total: z.number().min(0).optional().describe('Full amount for this order, only if she states it'),
+    method: paymentMethod,
+    estimate: z.boolean().optional().describe('True for a provisional call-out quote, finalize with update_order total.'),
     advance: z.number().min(0).optional().describe('Money already received for this order'),
     note: z.string().optional(),
   }),
   run(state, input, ctx) {
     const customer = input.customer.trim().replace(/\s+/g, ' ');
+    const alternatives = [...new Set([...state.orders.map(o=>o.customer),...(state.customers ?? []).map(c=>c.name)])].filter(n=>fold(n).includes(fold(customer)));
+    if (customer && alternatives.length>1 && !alternatives.some(n=>fold(n)===fold(customer))) return noCustomer(state,ctx,customer);
     if (!customer) return fail(state, ctx, 'err_bad_input', 'The customer name is missing. Ask who the order is for.');
     const due = resolveDay(input.day, ctx.today);
     if (!due) return fail(state, ctx, 'err_bad_day', `"${input.day}" is not a day this understands. Ask which day.`);
@@ -517,8 +630,11 @@ const addOrder = def({
       }
     }
     const known = matchName(customerNames(state), customer);
+    const details = state.customers?.find(c => fold(c.name) === fold(customer));
     const order: Order = {
       id: state.nextOrderId,
+      created: ctx.today,
+      ...(input.estimate ? { estimate: true } : {}),
       customer: known && fold(known) === fold(customer) ? known : customer,
       item: itemName,
       qty,
@@ -528,9 +644,10 @@ const addOrder = def({
       paid: advance,
       status: 'open',
       ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+      ...(details ? { customerFields: details.fields } : {}),
     };
     const ledger = advance > 0
-      ? [...state.ledger, { id: entryId(state.ledger), date: ctx.today, kind: 'in' as const, amount: advance, note: `${order.customer} · ${itemName}`, orderId: order.id }]
+      ? [...state.ledger, { id: entryId(state.ledger), date: ctx.today, kind: 'in' as const, amount: advance, method: input.method, note: `${order.customer} · ${itemName}`, orderId: order.id }]
       : state.ledger;
     const next: State = { ...state, orders: [...state.orders, order], ledger, nextOrderId: state.nextOrderId + 1 };
     const balance = balanceOf(order);
@@ -552,6 +669,8 @@ const recordPayment = def({
     customer: z.string().describe('Customer name. Reuse the exact spelling from state orders.'),
     amount: z.number().positive().optional().describe('Rupees received'),
     full: z.boolean().optional().describe('true when the whole balance was paid'),
+    method: paymentMethod,
+    order_id: z.number().int().positive().optional().describe('Use when she specifies an invoice or month'),
     correct_last: z.boolean().optional().describe("true to replace this customer's most recent payment with this amount"),
   }),
   run(state, input, ctx) {
@@ -561,8 +680,12 @@ const recordPayment = def({
     let orders = state.orders;
     let ledger = state.ledger;
     let preferId: number | undefined;
+    let method=input.method;
 
-    if (input.correct_last) {
+    const latest = ctx.activity?.at(-1);
+    const justReversed = latest?.reverses && !latest.recorded.length && latest.removed.some(e =>
+      e.kind === 'in' && orders.some(o => o.id === e.orderId && fold(o.customer) === key));
+    if (input.correct_last && !justReversed) {
       const ids = new Set(orders.filter((o) => fold(o.customer) === key).map((o) => o.id));
       let idx = -1;
       for (let i = ledger.length - 1; i >= 0; i--) {
@@ -574,8 +697,12 @@ const recordPayment = def({
       }
       if (idx < 0) return fail(state, ctx, 'err_no_payment', `${name} has no earlier payment to correct.`, { customer: name });
       // One payment can be spread over several orders ("e7", "e7.2"): take back all of it.
+      if (ledger.slice(idx + 1).some(e => e.refund && e.orderId && ids.has(e.orderId))) return fail(state,ctx,'err_bad_input','A later refund exists. Do not overwrite the original payment.');
       const base = ledger[idx].id.split('.')[0];
       const group = ledger.filter((e) => e.kind === 'in' && e.orderId !== undefined && ids.has(e.orderId) && (e.id === base || e.id.startsWith(`${base}.`)));
+      if (group.some(e=>orders.some(o=>o.id===e.orderId && (o.status==='cancelled' || o.refundDue))) ||
+          (input.order_id && group.some(e=>e.orderId!==input.order_id))) return fail(state,ctx,'err_bad_input','Correct the specific active payment only.');
+      method ??= group[0].method;
       preferId = group[0].orderId;
       for (const old of group) {
         orders = orders.map((o) => (o.id === old.orderId ? { ...o, paid: Math.max(0, o.paid - old.amount) } : o));
@@ -584,7 +711,7 @@ const recordPayment = def({
     }
 
     const owing = orders
-      .filter((o) => fold(o.customer) === key && balanceOf(o) > 0)
+      .filter((o) => fold(o.customer) === key && balanceOf(o) > 0 && (!input.order_id || o.id === input.order_id))
       .sort((a, b) => (a.id === preferId ? -1 : b.id === preferId ? 1 : a.id - b.id));
     const totalBalance = owing.reduce((s, o) => s + balanceOf(o), 0);
     if (!owing.length) return fail(state, ctx, 'err_no_balance', `${name} has no balance to pay. Nothing was saved.`, { customer: name });
@@ -597,7 +724,8 @@ const recordPayment = def({
       amount = balanceOf(owing[0]);
       if (input.amount !== undefined && rupees(input.amount) !== amount) {
         const exact = owing.find((o) => balanceOf(o) === rupees(input.amount ?? 0));
-        if (exact) targets = [exact];
+        if (!exact) return fail(state, ctx, 'err_need_amount', 'The stated full payment does not match an outstanding order. Confirm the amount.', { customer: name });
+        targets = [exact];
         amount = balanceOf(targets[0]);
       }
     } else if (input.amount !== undefined) {
@@ -626,7 +754,7 @@ const recordPayment = def({
       const id = groupId ? `${groupId}.${++part}` : entryId(ledger);
       groupId ||= id;
       orders = orders.map((o) => (o.id === t.id ? { ...o, paid: o.paid + pay } : o));
-      ledger = [...ledger, { id, date: ctx.today, kind: 'in', amount: pay, note: `${name} · ${t.item}`, orderId: t.id }];
+      ledger = [...ledger, { id, date: ctx.today, kind: 'in', amount: pay, method, note: `${name} · ${t.item}`, orderId: t.id }];
     }
     const next: State = { ...state, orders, ledger };
     const last = orders.find((o) => o.id === lastId) as Order;
@@ -646,12 +774,157 @@ const recordPayment = def({
         customer_total_balance: customerBalance,
         ...(customerBalance > orderBalance ? { note: 'This order is settled or part paid; the rest of her balance is on another order.' } : {}),
       },
-      chips: [chip('month_account', ctx.lang), chip('who_owes', ctx.lang)],
+      chips: [...(customerBalance>0 ? [chip('reminder',ctx.lang,name)] : []),chip('month_account', ctx.lang), chip('who_owes', ctx.lang)],
     };
   },
 });
 
 // ---------------------------------------------------------------- update_order
+const repeatOrder = def({
+  name: 'repeat_order',
+  description: 'Repeat a named customer’s last job at today’s catalog price. Never copy old payments or private notes. Ask for a day or time if missing.',
+  schema: z.object({ customer:z.string().min(1), day:z.string(), time:z.string().optional(), advance:z.number().nonnegative().optional(), method:paymentMethod }),
+  run(state,input,ctx) {
+    const name = matchName(customerNames(state),input.customer);
+    const last = state.orders.slice().reverse().find(o => name && fold(o.customer) === fold(name) && !o.planId && !o.opening && o.status !== 'cancelled');
+    if (!last) return noCustomer(state,ctx,input.customer);
+    const item = state.items.find(i => fold(i.name) === fold(last.item));
+    if (!item) return fail(state,ctx,'err_no_item_price','Ask for the current price.',{item:last.item});
+    return runTool('add_order',state,{ ...input,customer:last.customer,item:item.name,qty:last.qty,time:input.time ?? last.time,hours:last.hours },ctx);
+  },
+});
+
+const managePlan = def({
+  name:'manage_plan',
+  description:'Start recurring tiffin, tuition, milk or other monthly work. Charge a fixed monthly fee once per active calendar month. Weekdays are 0 Sunday to 6 Saturday. Pause for inclusive dates, stop from a date. Already issued invoices stay unchanged.',
+  schema:z.object({ action:z.enum(['start','pause','stop']), customer:z.string().trim().min(1), item:z.string().trim().min(1).optional(), fee:z.number().int().positive().optional(),
+    day:z.string(), until:z.string().optional(), days:z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(), time:z.string().optional(), hours:z.number().positive().max(24).optional() }),
+  run(state,input,ctx) {
+    const day = resolveDay(input.day,ctx.today);
+    const plans = [...(state.plans ?? [])];
+    const bad = (why:string) => fail(state,ctx,'err_bad_input',why);
+    if (!day || day < ctx.today) return bad('Choose today or a future date.');
+    const matches = plans.filter(p => fold(p.customer) === fold(input.customer) && (!input.item || fold(input.item) === fold(p.item)) && (!p.end || p.end > day));
+    if (input.action === 'start') {
+      if (!input.item || !input.fee || matches.length) return bad('Need a distinct service and monthly fee. Check existing plans.');
+      const time = input.time ? parseTime(input.time) : undefined;
+      if (input.time && !time) return bad('Invalid time.');
+      const hours = input.hours ?? 1;
+      const days = [...new Set(input.days ?? [0,1,2,3,4,5,6])].sort();
+      if (time) {
+        if (minutes(time) + hours * 60 > 1440) return bad('Choose a slot within one day.');
+        for (const p of plans) {
+          if (!p.time || (p.end && p.end <= day) || !overlaps(time,hours,p.time,p.hours ?? 1)) continue;
+          const start = day > p.start ? day : p.start;
+          for (const weekday of days.filter(d => p.days.includes(d))) {
+            let date = addDays(start,(weekday - new Date(start + 'T00:00:00Z').getUTCDay() + 7) % 7);
+            for (let i=0;i<=p.pauses.length;i++) {
+              const pause = p.pauses.find(x => x.from <= date && x.until >= date);
+              if (!pause) break;
+              date = addDays(date,7 * (1 + Math.floor((Date.parse(pause.until)-Date.parse(date))/604800000)));
+            }
+            if (occurs(p,date)) return bad('Recurring slot conflicts with ' + p.customer);
+          }
+        }
+        for (const o of state.orders) if (o.time && o.status === 'open' && o.due >= day && days.includes(new Date(o.due + 'T00:00:00Z').getUTCDay()) && overlaps(time,hours,o.time,o.hours ?? 1))
+          return bad('Appointment conflict with ' + o.customer);
+      }
+      plans.push({id:Math.max(0,...plans.map(p=>p.id))+1,customer:input.customer,item:input.item,fee:input.fee,start:day,days,pauses:[],...(time ? {time,hours} : {})});
+    } else {
+      if (matches.length !== 1 || day < matches[0].start) return bad('Specify one active plan and date.');
+      const old = matches[0], until = resolveDay(input.until ?? '',ctx.today);
+      if (input.action === 'pause' && (!until || until < day)) return bad('Ask for the last day of the pause.');
+      plans[plans.indexOf(old)] = input.action === 'stop' ? {...old,end:day} : {...old,pauses:[...old.pauses,{from:day,until:until!}]};
+    }
+    const next = monthlyJobs({...state,plans},ctx.today);
+    return {state:next,card:customersCard(next),result:{saved:true,plans:plans.filter(p=>fold(p.customer)===fold(input.customer)),balances:customersCard(next).rows.filter(r=>fold(r.name)===fold(input.customer))}};
+  },
+});
+
+const importBalances = def({
+  name:'import_balances',
+  description:'Import outstanding amounts from an old diary as opening dues only. One exact name per row. No income. Resolve illegible rows or repeated names before calling.',
+  schema:z.object({ rows:z.array(z.object({customer:z.string().trim().min(1).max(100),amount:z.number().int().positive().safe(),day:z.string().optional()})).min(1).max(40) }),
+  run(state,input,ctx) {
+    const orders = [...state.orders];
+    const names = new Set<string>();
+    for (const row of input.rows) {
+      const key = fold(row.customer);
+      const due = row.day ? resolveDay(row.day,ctx.today) : ctx.today;
+      if (!due || due > ctx.today || names.has(key) || state.orders.some(o => fold(o.customer) === key && balanceOf(o)>0))
+        return fail(state,ctx,'err_bad_input','Check duplicate or existing dues and invalid dates. No rows saved.');
+      names.add(key);
+      orders.push({ id:state.nextOrderId + names.size - 1, customer:row.customer, item:STRINGS[ctx.lang].stillOwed, qty:1, due, total:row.amount, paid:0,status:'delivered', opening:true });
+    }
+    const next = {...state,orders,nextOrderId:state.nextOrderId + names.size};
+    return { state:next, card:customersCard(next), result:{ saved:true, rows:input.rows } };
+  }
+});
+
+const businessReport = def({
+  name:'business_report',
+  description:'Read-only. Receipt image for fully paid job, customer statement, shopping list by estimated material spend for a day, cash/UPI net flows, weekly fee preview, unpaid monthly bills, job/appointment schedule. Pass exact name or order ID for receipts.',
+  schema:z.object({view:z.enum(['receipt','statement','shopping','methods','weekly','unpaid','schedule']),customer:z.string().optional(),id:z.number().int().optional(),day:z.string().optional()}),
+  run(state,input,ctx) {
+    const s = STRINGS[ctx.lang], b = BUSINESS[ctx.lang];
+    const day = resolveDay(input.day ?? (input.view === 'shopping' ? 'tomorrow' : 'today'),ctx.today);
+    if (!day) return fail(state,ctx,'err_bad_day','Check date.');
+    const name = input.customer ? matchName(state.orders.map(o=>o.customer),input.customer) : null;
+    const report = (title:string, rows:{label:string;value:string}[],image=false) => {
+      const card: Extract<Card,{kind:'report'}> = {kind:'report',title,rows,date:day,image};
+      return {state,card,result:{ title,rows,day }};
+    };
+    switch(input.view) {
+      case 'receipt': {
+        const o = state.orders.slice().reverse().find(o => input.id ? o.id === input.id : name && fold(o.customer) === fold(name) && o.status !== 'cancelled' && o.paid > 0 && !balanceOf(o));
+        if (!o || (input.customer && (!name || fold(o.customer)!==fold(name))) || o.status==='cancelled' || o.estimate || o.refundDue || o.total<=0 || o.paid!==o.total)
+          return fail(state,ctx,'err_bad_input','A receipt requires a settled non-cancelled job.');
+        return report(b.receipt + ' #' + o.id,[{label:s.book,value:state.profile?.name ?? s.wordmark},{label:s.customers,value:o.customer},{label:o.item,value:money(o.total)},{label:s.received,value:money(o.paid)},{label:s.balance,value:money(0)}],true);
+      }
+      case 'statement': {
+        if (!name) return noCustomer(state,ctx,input.customer ?? '');
+        const card=statement(state,name,day,ctx.lang);
+        return {state,card,result:{...card}};
+      }
+      case 'shopping': return report(b.shopping,shopping(state,day));
+      case 'methods': {
+        const totals=paymentTotals(state,day);
+        return report(s.monthAccount,[{label:methodLabel('cash',ctx.lang),value:money(totals.cash)},{label:'UPI',value:money(totals.upi)},{label:b.other,value:money(totals.unspecified)}]);
+      }
+      case 'weekly': {
+        const w=weekly(state,day);
+        const result=report(b.weekly,[{label:s.received,value:money(w.income)},{label:s.spent,value:money(w.out)},{label:s.saved,value:money(w.net)},{label:b.fee,value:money(w.fee)},{label:s.book,value:String(w.jobs)}]);
+        result.card.fee=w.fee;
+        return result;
+      }
+      case 'unpaid': return report(b.repeat,state.orders.filter(o=>o.period===day.slice(0,7)&&balanceOf(o)>0).map(o=>({label:o.customer+' · '+o.item,value:money(balanceOf(o))})));
+      case 'schedule': return report(formatDay(day,ctx.lang),[
+        ...state.orders.filter(o=>o.status==='open'&&o.due===day).map(o=>({label:o.customer+' · '+o.item,value:o.time ?? b.deadline})),
+        ...(state.plans ?? []).filter(p=>occurs(p,day)).map(p=>({label:p.customer+' · '+p.item,value:p.time ?? b.repeat}))].sort((a,b)=>a.value.localeCompare(b.value)));
+    }
+  }
+});
+
+const promotion = def({
+  name:'promotion',
+  description:'Save a named upcoming festival with owner-provided date for a ten-day reminder, or issue an offer card showing an existing rate, discount and expiry. Never invent festival dates or change the price list.',
+  schema:z.object({day:z.string(),festival:z.string().trim().min(1).optional(),item:z.string().optional(),discount:z.number().int().positive().optional()}),
+  run(state,input,ctx) {
+    const day=resolveDay(input.day,ctx.today);
+    if (!day || day<ctx.today) return fail(state,ctx,'err_bad_day','Missing or past date.');
+    const item=findItem(state,input.item);
+    const b=BUSINESS[ctx.lang], s=STRINGS[ctx.lang];
+    if (!input.item && input.festival && !input.discount) {
+      const festivals=[...(state.festivals ?? []).filter(f=>fold(f.name)!==fold(input.festival!)),{name:input.festival,day}];
+      return {state:{...state,festivals},card:todayCard(state,ctx.today),result:{saved:true,festivals}};
+    }
+    if (!input.item || !item || !input.discount || input.discount >= item.price) return fail(state,ctx,'err_bad_input','Check current item and discount.');
+    const price=item.price-input.discount;
+    const rows=[{label:s.price,value:money(item.price)},{label:b.discount,value:money(input.discount)},{label:s.sellPrice,value:money(price)},{label:b.until,value:formatDay(day,ctx.lang)}];
+    return {state,card:{kind:'report',date:ctx.today,title:[state.profile?.name,input.festival,item.name].filter(Boolean).join(' · '),rows,image:true},result:{price,rows}};
+  }
+});
+
 const updateOrder = def({
   name: 'update_order',
   description:
@@ -660,6 +933,11 @@ const updateOrder = def({
     id: z.number().optional().describe('Order id from state'),
     customer: z.string().optional(),
     status: z.enum(['open', 'delivered', 'cancelled']).optional(),
+    action: z.enum(['partial','return','refund','keep','redo','ready','note']).optional().describe('partial/return use quantity, refund only for money actually returned, keep records retained advance, redo reopens without charging, ready marks pickup date'),
+    quantity: z.number().positive().optional(),
+    amount: z.number().int().positive().optional().describe('Refund actually paid or extra charge explicitly stated for redo'),
+    method: paymentMethod,
+    note: z.string().trim().min(1).max(500).optional(),
     day: z.string().optional().describe(DAY_DESC),
     time: z.string().optional().describe('HH:MM, 24 hour'),
     qty: z.number().positive().optional(),
@@ -668,14 +946,66 @@ const updateOrder = def({
   run(state, input, ctx) {
     let order: Order | undefined;
     if (input.id !== undefined) order = state.orders.find((o) => o.id === input.id);
-    if (!order && input.customer) {
+    if (input.id === undefined && input.customer) {
       const name = matchName(state.orders.map((o) => o.customer), input.customer);
       if (!name) return noCustomer(state, ctx, input.customer);
       const theirs = state.orders.filter((o) => fold(o.customer) === fold(name)).sort((a, b) => b.id - a.id);
-      order = theirs.find((o) => o.status === 'open') ?? theirs[0];
+      const candidates = theirs.filter(o=>!o.opening && !o.planId);
+      const eligible = candidates.filter(o=> input.action === 'refund' || input.action === 'keep' ? !!o.refundDue :
+        input.action === 'return' || input.action === 'redo' ? o.status !== 'cancelled' : o.status === 'open');
+      if (eligible.length>1 || (!eligible.length && candidates.length>1)) return fail(state,ctx,'err_bad_input','Ask which job by item or date, then use its id.');
+      order = eligible[0] ?? candidates[0];
     }
     if (!order) return fail(state, ctx, 'err_no_order', 'That order was not found. Ask which customer.');
+    const invalid = (why: string) => fail(state, ctx, 'err_bad_input', why);
+    if (input.id !== undefined && input.customer && fold(input.customer) !== fold(order.customer)) return invalid('Check the customer and order ID.');
+    if (order.opening) return invalid('Opening balances are only payable, they are not jobs.');
+    if (order.planId) return invalid('Use manage_plan for recurring work, record_payment for its invoice.');
     const next: Order = { ...order };
+    const action = input.action;
+    if (action==='note'&&!input.note) return invalid('Ask what should be written on this job.');
+    if (input.note) next.note = input.note;
+    let ledger = state.ledger;
+    if (action && (input.qty !== undefined || input.total !== undefined || (input.status && input.status !== 'cancelled'))) return invalid('One job change at a time.');
+    if (order.status === 'cancelled' && !['refund','keep','note'].includes(action ?? '')) return invalid('This job is cancelled. Create a new job to repeat it.');
+    if (action === 'partial') {
+      const count = input.quantity ?? 0;
+      if (!count || next.status !== 'open' || count + (next.fulfilled ?? 0) > next.qty) return invalid('Check how many pieces are still open.');
+      next.fulfilled = (next.fulfilled ?? 0) + count;
+      if (next.fulfilled === next.qty) next.status = 'delivered';
+    }
+    if (action === 'return') {
+      const count = input.quantity ?? 0;
+      if (!count || count > (next.fulfilled ?? (order.status === 'delivered' ? next.qty : 0)) || next.qty <= 0) return invalid('Return quantity must be positive and no more than sold.');
+      next.qty -= count;
+      next.total = rupees(order.total * next.qty / order.qty);
+      next.fulfilled = Math.max(0, (order.fulfilled ?? (order.status === 'delivered' ? order.qty : 0)) - count);
+      if (!next.qty) next.status = 'cancelled';
+    }
+    if (action === 'ready') {
+      if (next.status !== 'open') return invalid('Only open work can be ready for pickup.');
+      next.ready = ctx.today;
+    }
+    if (action === 'redo') {
+      if (!input.day) return invalid('Ask for a new due date.');
+      next.status = 'open';
+      next.fulfilled = 0;
+      delete next.ready;
+      next.total += input.amount ?? 0;
+    }
+    if (input.status === 'cancelled' && action && !['keep','refund'].includes(action)) return invalid('Handle the advance separately.');
+    if (input.status === 'cancelled') next.status = 'cancelled';
+    if (action === 'keep') {
+      if (next.status !== 'cancelled' || !next.paid || next.advanceKept) return invalid('No unresolved advance.');
+      next.advanceKept = true;
+    }
+    if (action === 'refund') {
+      const due = next.status === 'cancelled' && !next.advanceKept ? next.paid : next.refundDue ?? 0;
+      const amount = input.amount ?? due;
+      if (!amount || amount > due) return invalid('Refund exceeds the outstanding amount.');
+      next.paid -= amount;
+      ledger = [...ledger, { id:entryId(ledger), date:ctx.today, kind:'out', refund:true, orderId:next.id, amount, method:input.method, note:next.customer + ' · ' + next.item }];
+    }
     if (input.day) {
       const due = resolveDay(input.day, ctx.today);
       if (!due) return fail(state, ctx, 'err_bad_day', `"${input.day}" is not a day this understands. Ask which day.`);
@@ -688,13 +1018,22 @@ const updateOrder = def({
       next.hours = next.hours ?? 1;
     }
     if (input.qty !== undefined && input.qty !== order.qty) {
-      const each = findItem(state, order.item)?.price ?? (order.qty > 0 ? order.total / order.qty : 0);
+      const each = order.qty > 0 ? order.total / order.qty : 0;
       next.qty = input.qty;
       if (input.total === undefined) next.total = rupees(each * input.qty);
     }
     if (input.total !== undefined) next.total = rupees(input.total);
     if (input.status) next.status = input.status;
-    if (next.status === 'open' && next.time && (input.day || input.time)) {
+    if (input.total !== undefined) delete next.estimate;
+    if (next.status !== 'open') delete next.ready;
+    if (next.status==='delivered' && next.estimate) return invalid('What is the actual final charge?');
+    if (next.status === 'delivered') next.fulfilled = next.qty;
+    if ((next.fulfilled ?? 0) > next.qty) return invalid('Already delivered more. Use a return.');
+    if (next.status === 'open' && order.status === 'delivered') next.fulfilled = 0;
+    const refund = Math.max(0, next.paid - (next.status === 'cancelled' ? (next.advanceKept ? next.paid : 0) : next.total));
+    if (refund) next.refundDue = refund;
+    else delete next.refundDue;
+    if (next.status === 'open' && next.time && (input.day || input.time || order.status !== 'open')) {
       const other = clashWith(state, next.due, next.time, next.hours ?? 1, next.id);
       if (other) {
         return fail(state, ctx, 'err_clash', `Clash: ${other.customer} is already booked on ${formatDay(next.due, ctx.lang)} at ${other.time}. Nothing was changed. Use ask: the question must first say that this customer is already booked at that time, then ask for another time.`, {
@@ -703,7 +1042,7 @@ const updateOrder = def({
         });
       }
     }
-    const out: State = { ...state, orders: state.orders.map((o) => (o.id === next.id ? next : o)) };
+    const out: State = { ...state, ledger, orders: state.orders.map((o) => (o.id === next.id ? next : o)) };
     const balance = balanceOf(next);
     return {
       state: out,
@@ -787,6 +1126,9 @@ const makePoster = def({
   schema: z.object({
     item: z.string().optional().describe('Item name from state, for a product poster'),
     rate_card: z.boolean().optional().describe('true for a poster listing all her services and prices'),
+    monthly: z.boolean().optional().describe('Plan poster showing active monthly services with rates only, no customer details.'),
+    photo_mode: z.enum(['original','enhance','generate']).optional().describe('Use original for her product photo, enhance ONLY if she explicitly asks to improve her product photo, generate when no product photo or when the attachment is a document.'),
+    style: z.enum(['daylight', 'festive', 'studio']).optional().describe('Select festive for festivals, studio for a premium product shot, daylight otherwise.'),
     title: z.string().optional().describe('Big heading, usually the item name or her shop name'),
     lines: z.array(z.string()).max(2).optional().describe('Two short lines in her language, under 6 words each'),
     line_en: z.string().optional().describe('One short line in English'),
@@ -796,6 +1138,18 @@ const makePoster = def({
     const fill = lines.length ? lines : [line('poster_line1', ctx.lang), line('poster_line2', ctx.lang)];
     const lineEn = input.line_en?.trim() || undefined;
     const named = findItem(state, input.item);
+    if(input.monthly) {
+      const rates=new Map<string,Item>();
+      for(const p of state.plans ?? []) {
+        if((p.end && p.end<=ctx.today) || (input.item && fold(p.item)!==fold(input.item)))continue;
+        const old=rates.get(fold(p.item));
+        if(old && old.price!==p.fee) return fail(state,ctx,'err_bad_input','Different fees for this service. Ask for the public price.');
+        rates.set(fold(p.item),{id:itemId(p.item),name:p.item,unit:BUSINESS[ctx.lang].repeat,price:p.fee});
+      }
+      if(!rates.size) return fail(state,ctx,'err_bad_input','No matching plan to advertise.');
+      const title=[state.profile?.name,BUSINESS[ctx.lang].repeat].filter(Boolean).join(' · ');
+      return {state,card:{kind:'poster',variant:'rate_card',title,lines:fill,items:[...rates.values()]},result:{made:'monthly',title,services:rates.size}};
+    }
     const wantsCard = input.rate_card || (!named && state.profile?.kind === 'service' && state.items.length > 1);
     if (wantsCard) {
       if (!state.items.length) return fail(state, ctx, 'err_no_item', 'Her rate card is empty. Ask for a service and its price first.', { item: input.item ?? '' });
@@ -813,7 +1167,7 @@ const makePoster = def({
     const title = input.title?.trim() || item.name;
     return {
       state,
-      card: { kind: 'poster', variant: 'product', title, lines: fill, lineEn, price: item.price, unit: item.unit },
+        card: { kind: 'poster', variant: 'product', title, subject: item.name, photoMode:input.photo_mode, style: input.style, lines: fill, lineEn, price: item.price, unit: item.unit },
       result: { made: 'product', title, item: item.name, price: item.price, unit: item.unit },
     };
   },
@@ -846,6 +1200,7 @@ const draftMessage = def({
     let text = (input.text ?? '').trim().replace(/\{(balance|amount)\}/g, String(balance)).replace(/\{(name|customer)\}/g, to);
     if (!text) text = template;
     if (!text) return fail(state, ctx, 'err_bad_input', 'The message text is missing. Write it and call again.');
+    if (input.purpose === 'payment_reminder' && (!input.text?.includes('{balance}') || numbersIn(input.text.replace('{balance}','')).length)) text = template;
     if (input.purpose !== 'custom') {
       // Amounts come from state: any figure the model wrote that is not hers falls back to the template.
       const allowed = new Set<number>([balance, ...numbersIn(JSON.stringify(theirs)), ...numbersIn(theirs.map((o) => formatDay(o.due, ctx.lang)).join(' '))]);
@@ -853,7 +1208,7 @@ const draftMessage = def({
     }
     return {
       state,
-      card: { kind: 'message', to, text },
+      card: { kind: 'message', to, text, ...(input.purpose==='payment_reminder' && state.profile?.upi ? {amount:balance} : {}) },
       result: { drafted: true, to, purpose: input.purpose, balance },
     };
   },
@@ -862,7 +1217,7 @@ const draftMessage = def({
 // --------------------------------------------------------------- find_tutorial
 const findTutorial = def({
   name: 'find_tutorial',
-  description: 'Give her YouTube and image search links for a design or technique she wants to see or learn, e.g. "arabic mehndi design", "blouse back neck design".',
+  description: 'Use only public subject words. Never include personal or customer information. Give her YouTube and image search links for a design or technique she wants to see or learn, e.g. "arabic mehndi design", "blouse back neck design".',
   schema: z.object({ query: z.string().describe('Search words, in the language most likely to find good results') }),
   run(state, input, ctx) {
     const query = input.query.trim();
@@ -959,9 +1314,17 @@ export const TOOLS = [
   priceBatch,
   priceService,
   setPrice,
+  setRates,
   addOrder,
   recordPayment,
+  recordExpense,
+  customerDetails,
   updateOrder,
+  repeatOrder,
+  managePlan,
+  importBalances,
+  businessReport,
+  promotion,
   show,
   makePoster,
   draftMessage,
@@ -1011,9 +1374,15 @@ export function runTool(name: string, state: State, rawInput: unknown, ctx: Ctx)
       const why = parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ');
       return { state, result: { error: `The input was not valid (${why}). If something is missing, ask her for it.` }, errorLine: line('err_bad_input', ctx.lang) };
     }
+    const data = parsed.data as Record<string,unknown>;
+    if (typeof data.customer==='string' && !data.id && !data.order_id && ['record_payment','update_order','draft_message','business_report','customer_details','repeat_order'].includes(name)) {
+      const label=fold(data.customer);
+      const names=[...new Set([...state.orders.map(o=>o.customer),...(state.customers ?? []).map(c=>c.name)])];
+      if(label && names.filter(n=>fold(n).includes(label)).length>1 && !names.some(n=>fold(n)===label)) return noCustomer(state,ctx,data.customer);
+    }
     return tool.run(state, parsed.data, ctx);
   } catch (e) {
-    console.error(`[saathi] tool ${name} failed`, e instanceof Error ? e.message : e);
+    console.error(`[saathi] tool ${name} failed`);
     return { state, result: { error: 'That could not be done. Nothing was saved.' }, errorLine: line('err_bad_input', ctx.lang) };
   }
 }

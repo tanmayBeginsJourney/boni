@@ -2,6 +2,7 @@
 // and as the last resort when a model reply cannot be used. With a key, Claude writes replies itself.
 // A line may have variants; `seed` (her words) picks one, so the same sentence is not heard twice running.
 import type { Card, Chip, Lang } from './types.js';
+import { BUSINESS, money } from './strings.js';
 import { formatDay } from './dates.js';
 
 type L7 = Record<Lang, string>;
@@ -598,6 +599,8 @@ export function fallbackLine(card: Card, lang: Lang, extra: { today?: string; se
       );
     case 'order': {
       const o = card.order;
+      if (o.estimate && o.status!=='cancelled') return [o.customer,o.item,BUSINESS[lang].estimate,money(o.total)].join(' · ');
+      if (o.status === 'open' && o.fulfilled) return [o.customer,o.item,BUSINESS[lang].progress,o.fulfilled+' / '+o.qty].join(' · ');
       if (o.status === 'cancelled') return L('order_cancelled', { customer: o.customer });
       if (o.status === 'delivered') return L('order_delivered', { customer: o.customer, balance: card.balance });
       return L('order', {
@@ -616,6 +619,9 @@ export function fallbackLine(card: Card, lang: Lang, extra: { today?: string; se
       return L(card.due.length ? 'today' : 'today_none', { n: card.due.length, in: card.month.in, pending: card.month.pending });
     case 'ledger':
       return L(card.saved >= 0 ? 'ledger' : 'ledger_minus', { in: card.in, out: card.out, saved: card.saved, pending: card.pending });
+    case 'report': return [card.title,...card.rows.map(r => r.label + ' ' + r.value)].join('. ');
+    case 'details':
+      return [card.customer.name, ...card.customer.fields.map(f => f.label + ' ' + f.value)].join(', ');
     case 'catalog':
       return L(card.items.length ? 'catalog' : 'catalog_none', { n: card.items.length });
     case 'customers': {

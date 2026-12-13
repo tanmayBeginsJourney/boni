@@ -10,6 +10,29 @@ Built for *India Runs on Voice*, the Scaler x Wispr Flow hackathon (small busine
 | --- | --- | --- | --- |
 | ![Home screen](docs/screens/home.png) | ![Listening](docs/screens/listening.png) | ![Order card](docs/screens/order.png) | ![Poster](docs/screens/poster.png) |
 
+## Finals build
+
+[Engineering plan and demo script](docs/FINALS.md) · [Rehearsal tests](tests/review.test.ts)
+
+Use a fresh browser profile for a blank shop. Confirm each proposed change with “haan” or Yes. The tested keyless path uses these transcripts in order.
+
+1. Main Rita, Karnal se, ghar par parlour chalati hoon
+2. Mehndi do hazaar, facial teen sau
+3. Kal shaam 5 baje, Pooja ki mehndi, do ghante, 500 advance
+4. Neha, facial, kal 6 baje, 1 hour (refused)
+5. Pooja ne 1000 UPI se diye
+6. Is mahine ka hisaab (₹1,500 received, ₹500 outstanding)
+7. Galat (undo the payment)
+
+The two sample shops run in memory. Exiting practice returns to the saved book. The wave button switches to a focused voice view. Each recording still needs a tap or push-to-talk.
+
+### Two more demo checks
+
+- Save a payment, reload the same browser, then say “galat”. Past work → Activity shows the original and its linked reversal. A reversal restores the previous book without posting a refund. The app cannot reconstruct older actions that were never logged.
+- Say “Ye Sharma ji ka naap hai: seena 40, kamar 36, lambai 42, baazu 24. Save kar lo.” Confirm, change just the waist with “Sharma ji ki kamar 38 kar do” and confirm. Reload and say “Sharma ji ka naap dena”. The details card is drawn locally and can be shared. Use the same distinct name for each person.
+
+Photo-only send uses Claude vision when configured. Keep handwriting clear and test with a fictional diary. Generated product backgrounds use Nano Banana 3 by default. Uploaded product photos can be used directly or enhanced on explicit request. The provider tests simulate responses. Same-browser storage has no scheduled expiration, but clearing site data removes it. Practice shops never replace the real book.
+
 ## What it does
 
 | She says | Saathi does |
@@ -18,7 +41,7 @@ Built for *India Runs on Voice*, the Scaler x Wispr Flow hackathon (small busine
 | "10 jars cost me 80, what do I charge to make 200?" | Answers ₹28, the exact price that earns it |
 | "शर्मा आंटी, 10 जार, शनिवार तक, 200 एडवांस" | Writes the order, the due date and the balance |
 | "शर्मा आंटी ने 250 दे दिए" | Records the payment against what she owed |
-| *attaches a photo* "इसका पोस्टर बनाओ" | Makes a poster with the price and a UPI code, with a clean product photo |
+| *attaches a photo* "इसका पोस्टर बनाओ" | Makes a poster with the price and a UPI code, with her product photo |
 | "शनिवार शाम 5 बजे, पूजा की दुल्हन मेहंदी" | Books the appointment, or refuses and says why if it clashes |
 | "who still owes me money?" | Lists balances and offers to draft the reminder |
 | "आज बहुत काम था" | Answers like a person, then mentions tomorrow's order |
@@ -27,16 +50,18 @@ It understands and speaks Hindi, Hinglish, English, Marathi, Gujarati, Punjabi, 
 
 ## Speaking to it
 
-- **Wispr Flow.** A hidden text field always has focus, so the Flow hotkey works anywhere on the page. Dictated words appear under Saathi's line with a "Wispr Flow" tag and send themselves after about a second; any key press stops that. A web page cannot detect or trigger Flow, so the mic is always available too.
+- **Wispr Flow.** Focus the visible text field and dictate with Flow. A burst of text starts a short countdown. Press a key to edit it. Paste-based confirmation requires an explicit send or a tap on Yes.
 - **The mic.** Tap it, or hold the space bar. It records until she pauses for two seconds, and the server writes it down (`POST /api/listen`). This works in any browser and on phones. A soft tone, a short buzz on Android and a slow ring around the button show that it is listening.
 - **A photo, then words.** Tap the camera, pick a picture, then say what to do with it. The model sees the photo that turn, so it can name the product or read a written order.
 - **Replies are spoken** in an ElevenLabs voice. Text is made speakable first, so "₹1,200" is read as "1200 रुपये".
 
 ## How it stays correct
 
+The browser buffers proposed writes and reads back the differences. Only approval within two minutes on the same day and with the original book still current can commit the proposal. Review expires on reload.
+
 The model decides what to do; code does the sums.
 
-- **Fourteen tools** (`server/tools.ts`) hold all pricing, dates, orders, payments and ledger logic as pure functions. The model never adds, multiplies or resolves "Saturday" itself. A `calculate` tool covers every other what-if.
+- **Twenty-two tools** (`server/tools.ts`) hold all pricing, dates, orders, payments and ledger logic as pure functions. The model never adds, multiplies or resolves "Saturday" itself. A `calculate` tool covers every other what-if.
 - **A number guard** (`server/agent.ts`) checks each reply. A rupee figure that did not come from a tool result, her shop's state or her own words sends the reply back to be rewritten.
 - **A sum check.** If she gave numbers and asked for a figure and the model answers without working it out, it is sent back once to do the sum.
 - **No claimed saves.** The prompt forbids saying something is noted unless a tool saved it that turn. Clashing appointments and overpayments are refused by the tool, not the model.
@@ -58,7 +83,7 @@ For the full product, copy `.env.example` to `.env` and set what you have:
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | Open conversation in eight languages, photo understanding (Claude Haiku 5.5) | Demo mode |
 | `ELEVENLABS_API_KEY` | Saathi's voice, and a mic that works in every browser | Browser speech synthesis and recognition |
-| `OPENROUTER_API_KEY` or `GEMINI_API_KEY` | A generated or cleaned-up product photo on posters | Her own photo, or a brand texture panel |
+| `OPENROUTER_API_KEY` or `GEMINI_API_KEY` | Generated photo when she supplies none | Her own photo, or a brand texture panel |
 
 Optional overrides (`SAATHI_MODEL`, `SAATHI_EFFORT`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL`, `ELEVENLABS_STT_MODEL`, `SAATHI_IMAGE_MODEL`) are documented in `.env.example`.
 
@@ -90,10 +115,21 @@ Then load Rita's parlour and try `शुक्रवार दोपहर 2 ब
 | Pricing, orders, payments, appointments, ledger | Real. Pure functions with unit tests. Stored only in the browser (`localStorage`). |
 | Conversation | Claude Haiku 5.5 calling tools, with the guards above. Without a key, a rule parser for the example phrases. |
 | Voice in and out | ElevenLabs speech-to-text and text-to-speech when the key is set; the browser's own otherwise. |
-| Poster | Drawn in the browser on a canvas. The photo area uses her photo, a cleaned version of it, or a generated one. |
+| Poster | Drawn in the browser on a canvas. The photo area uses her attached product photo or a generated one. |
 | WhatsApp | Opens WhatsApp with the poster or message ready. Saathi never sends anything by itself. |
 | UPI IDs in the demo shops | Made up. Set a real one in settings. |
 | Accounts, login, sync | None. One browser, one shop. |
+
+## Finals web build
+
+Run `npm run dev` for the Vite app and local API. The demo stores a shop per browser origin. Use the same host and port throughout rehearsal. Open settings for a separate practice book and use its +1 control to advance a day. Leaving practice restores the real shop. [Finals rehearsal and limitations](docs/FINALS.md) · [Data and tool contracts](docs/ARCHITECTURE.md).
+
+- The owner can say yes or no to the readback. “Galat” reverses the latest save, including after a reload. A cancelled job leaves the advance unresolved until she says what happened.
+- Customer records, orders, recurring plans, prices, effective payments and the activity log persist independently of chat. The latest 24 chat messages and 24 posters, including associated photos, use IndexedDB when available. Clearing site data removes local records. There is no server backup.
+- The optional six-digit PIN shields the interface on reopen and after backgrounding. It is local, with no credentials sent to the server. It does not encrypt stored records. No PIN recovery or voice fingerprinting is provided. Keep a device lock enabled and use fictional data during the demo.
+- The call control alternates listening and speech. Two silences return to chat. For Wispr Flow, focus the composer and use the installed dictation interface. Recorded mic audio is transcribed without being saved by the app.
+- `BRAVE_SEARCH_API_KEY` enables live links for tutorial searches. Without it Saathi offers direct search links. `ELEVENLABS_MALE_VOICE_ID` overrides the second voice. Set the optional keys in the server environment only.
+- Weekly fees use a non-payable demonstration QR. No money is collected and no book access is restricted.
 
 ## How it works
 
@@ -127,7 +163,7 @@ The turn lifecycle, every tool and the design decisions are in [docs/ARCHITECTUR
 ## Tests
 
 ```
-npm test          # 116 unit tests: pricing, tools, selectors, parser, guard, speech text, calculator
+npm test          # 187 tests: pricing, tools, selectors, parser, guard, speech text, calculator
 npm run eval      # needs ANTHROPIC_API_KEY: 60 spoken sentences through the real model
 npm run typecheck
 ```
@@ -138,7 +174,7 @@ The eval checks which tool was called and with what arguments, the reply's scrip
 
 - The model occasionally skips a tool call. The server guards catch the common cases, not all of them.
 - iPhones do not let web pages vibrate, so the mic's buzz is Android only.
-- A page cannot tell Wispr Flow from a large paste; both show the Flow tag.
+- A page cannot tell Wispr Flow from a large paste; the interface makes no provider attribution.
 - State lives in one browser. Clearing site data clears the shop.
 
 ## License

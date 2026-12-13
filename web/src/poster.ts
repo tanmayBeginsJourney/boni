@@ -1,9 +1,6 @@
-// The WhatsApp poster, drawn on a 1080 x 1350 canvas to the brand's poster rules:
-// flat off-white ground, her photo in a rounded frame (a glow texture when she has none),
-// the item name in display size, the price in the sunrise gradient, her name and area in muted text,
-// a black-on-white UPI QR, and the small mono mark bottom right.
 import QRCode from 'qrcode';
 import type { CardOf, Item, Lang, Profile } from '../../shared/types.js';
+import {display} from './boni';
 import { UI } from '../../shared/strings.js';
 
 const W = 1080;
@@ -11,38 +8,28 @@ const H = 1350;
 const PAD = 72;
 const RADIUS = 44;
 
-const BG = '#FAF9F6';
-const TEXT = '#191919';
-const MUTED = '#666666';
-const LINE = '#E6E4DF';
-const GRAD: [number, string][] = [
-  [0, '#C9501A'],
-  [0.4, '#C63F2A'],
-  [0.65, '#C23A32'],
-  [1, '#A8347F'],
-];
-const TEXTURE = '/texture-glow-landscape.jpg';
-
+const token=(name:string)=>typeof document==='undefined'?'':getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
+const BG=token('surface'), TEXT=token('text'), MUTED=token('text-muted'), LINE=token('line');
 const SCRIPT: Record<Lang, string> = {
-  hi: 'Noto Sans Devanagari',
-  mr: 'Noto Sans Devanagari',
-  en: 'Space Grotesk',
+  hi: 'Anek Devanagari',
+  mr: 'Anek Devanagari',
+  en: 'Anek Latin',
   gu: 'Noto Sans Gujarati',
   pa: 'Noto Sans Gurmukhi',
   ta: 'Noto Sans Tamil',
   te: 'Noto Sans Telugu',
 };
 const stack = (lang: Lang) =>
-  `'Space Grotesk', '${SCRIPT[lang]}', 'Noto Sans Devanagari', 'Nirmala UI', system-ui, sans-serif`;
+  `'Anek Latin', '${SCRIPT[lang]}', 'Anek Devanagari', 'Nirmala UI', system-ui, sans-serif`;
 
 type Ctx = CanvasRenderingContext2D;
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const font = (lang: Lang, size: number, weight: 400 | 500) => `${weight} ${size}px ${stack(lang)}`;
 
-export function upiUrl(profile: Profile): string | null {
+export function upiUrl(profile: Profile, amount?:number): string | null {
   if (!profile.upi) return null;
-  return `upi://pay?pa=${encodeURIComponent(profile.upi)}&pn=${encodeURIComponent(profile.name)}&cu=INR`;
+  return `upi://pay?pa=${encodeURIComponent(profile.upi)}&pn=${encodeURIComponent(profile.name)}&cu=INR${amount && Number.isSafeInteger(amount) && amount>0 ? '&am='+amount : ''}`;
 }
 
 /** The UPI QR as an image address, black on white. Null when she has no UPI ID. */
@@ -54,7 +41,6 @@ export async function qrDataUrl(profile: Profile): Promise<string | null> {
       errorCorrectionLevel: 'M',
       margin: 1,
       scale: 8,
-      color: { dark: '#191919', light: '#FFFFFF' },
     });
   } catch {
     return null;
@@ -65,7 +51,7 @@ async function loadFonts(lang: Lang, sample: string): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts) return;
   const text = `${sample} ₹0123456789 UPI`;
   const wants: Promise<unknown>[] = [];
-  for (const fam of new Set(['Space Grotesk', SCRIPT[lang], 'Noto Sans Devanagari'])) {
+  for (const fam of new Set(['Anek Latin', SCRIPT[lang], 'Anek Devanagari'])) {
     for (const weight of [400, 500]) wants.push(document.fonts.load(`${weight} 48px '${fam}'`, text).catch(() => undefined));
   }
   // Offline or blocked fonts must not hold the poster back: draw with the fallback after 3 s.
@@ -126,7 +112,6 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Her photo, or the glow texture, cover-cropped into a rounded frame. */
 async function drawFrame(ctx: Ctx, x: number, y: number, w: number, h: number, photo?: Blob | null) {
   let source: CanvasImageSource | null = null;
   let sw = 0;
@@ -137,19 +122,7 @@ async function drawFrame(ctx: Ctx, x: number, y: number, w: number, h: number, p
       source = bmp;
       sw = bmp.width;
       sh = bmp.height;
-    } catch {
-      /* unreadable file: fall through to the texture */
-    }
-  }
-  if (!source) {
-    try {
-      const img = await loadImage(TEXTURE);
-      source = img;
-      sw = img.naturalWidth;
-      sh = img.naturalHeight;
-    } catch {
-      /* no texture either: a flat panel */
-    }
+    } catch { source=null; }
   }
   ctx.save();
   roundRect(ctx, x, y, w, h, RADIUS);
@@ -158,35 +131,22 @@ async function drawFrame(ctx: Ctx, x: number, y: number, w: number, h: number, p
     const scale = Math.max(w / sw, h / sh);
     ctx.drawImage(source, x + (w - sw * scale) / 2, y + (h - sh * scale) / 2, sw * scale, sh * scale);
   } else {
-    ctx.fillStyle = '#F0EEE8';
+    ctx.fillStyle = token('yellow-300');
     ctx.fillRect(x, y, w, h);
+    const avatar=await loadImage('/assets/logos/boni-avatar.svg');
+    const side=Math.min(w,h)*0.56;
+    ctx.drawImage(avatar,x+(w-side)/2,y+(h-side)/2,side,side);
   }
   ctx.restore();
 }
 
-/** Text filled with the sunrise gradient, running top-left to bottom-right across the words. */
-function gradText(ctx: Ctx, text: string, x: number, baseline: number, size: number) {
-  const w = ctx.measureText(text).width;
-  const g = ctx.createLinearGradient(x, baseline - size, x + w, baseline);
-  for (const [at, colour] of GRAD) g.addColorStop(at, colour);
-  ctx.fillStyle = g;
-  ctx.fillText(text, x, baseline);
+function priceText(ctx:Ctx,text:string,x:number,baseline:number,size:number) {
+  const w=ctx.measureText(text).width;
+  ctx.fillStyle=token('yellow-300');
+  ctx.fillRect(x,baseline-size*.82,w,size);
+  ctx.fillStyle=TEXT;
+  ctx.fillText(text,x,baseline);
   return w;
-}
-
-/** The mono mark: two hands gripping to form the S. */
-function drawMark(ctx: Ctx, x: number, y: number, size: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(size / 72, size / 72);
-  ctx.translate(-14, -14);
-  ctx.lineWidth = 10.5;
-  ctx.lineCap = 'butt';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = TEXT;
-  ctx.stroke(new Path2D('M 76 25 L 37 25 A 12 12 0 0 0 28.51 45.49 L 42.01 58.99'));
-  ctx.stroke(new Path2D('M 24 75 L 63 75 A 12 12 0 0 0 71.49 54.51 L 57.99 41.01'));
-  ctx.restore();
 }
 
 const QR = 210;
@@ -194,15 +154,15 @@ const MARK = 52;
 const BOTTOM = H - PAD;
 
 /** QR tile with its caption, top-left at (x, y). Draws nothing when she has no UPI ID. */
-function drawQr(ctx: Ctx, lang: Lang, profile: Profile, x: number, y: number): boolean {
-  const url = upiUrl(profile);
+function drawQr(ctx: Ctx, lang: Lang, profile: Profile, x: number, y: number, amount?:number): boolean {
+  const url = upiUrl(profile,amount);
   if (!url) return false;
   try {
     const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
     const count = qr.modules.size;
     const quiet = 14;
     const cell = (QR - quiet * 2) / count;
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = BG;
     roundRect(ctx, x, y, QR, QR, 20);
     ctx.fill();
     ctx.lineWidth = 2;
@@ -217,7 +177,7 @@ function drawQr(ctx: Ctx, lang: Lang, profile: Profile, x: number, y: number): b
     ctx.fillStyle = MUTED;
     ctx.textAlign = 'center';
     ctx.font = font(lang, 26, 400);
-    wrap(ctx, UI[lang].scanPay, QR + 40, 2).forEach((l, i) => ctx.fillText(l, x + QR / 2, y + QR + 38 + i * 34));
+    wrap(ctx, display(UI[lang].scanPay,lang), QR + 40, 2).forEach((l, i) => ctx.fillText(l, x + QR / 2, y + QR + 38 + i * 34));
     ctx.textAlign = 'left';
     return true;
   } catch {
@@ -226,13 +186,15 @@ function drawQr(ctx: Ctx, lang: Lang, profile: Profile, x: number, y: number): b
 }
 
 /** Her name and area bottom left, the mono mark bottom right. */
-function drawSignature(ctx: Ctx, lang: Lang, profile: Profile, extra = '') {
-  const who = [profile.name, profile.town, extra].filter(Boolean).join(' · ');
+async function drawSignature(ctx: Ctx, lang: Lang, profile: Profile, extra = '') {
+  const who = display([profile.name, profile.town, extra].filter(Boolean).join(' · '), lang);
   ctx.textAlign = 'left';
   ctx.fillStyle = MUTED;
   const line = fit(ctx, lang, who, 400, W - PAD * 2 - MARK - 40, 38, 28);
   ctx.fillText(line.lines[0] ?? '', PAD, BOTTOM - 8);
-  drawMark(ctx, W - PAD - MARK, BOTTOM - MARK, MARK);
+  const mark=await loadImage('/assets/logos/boni-mark-ink.svg');
+  const width=MARK*mark.naturalWidth/mark.naturalHeight;
+  ctx.drawImage(mark,W-PAD-width,BOTTOM-MARK,width,MARK);
 }
 
 async function drawProduct(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, lang: Lang, photo?: Blob | null) {
@@ -279,7 +241,7 @@ async function drawProduct(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, l
   if (hasPrice) {
     y += 142;
     ctx.font = font(lang, 136, 500);
-    const w = gradText(ctx, rupees(card.price as number), PAD - 4, y, 136);
+    const w = priceText(ctx, rupees(card.price as number), PAD - 4, y, 136);
     if (card.unit) {
       ctx.fillStyle = MUTED;
       ctx.font = font(lang, 40, 400);
@@ -288,7 +250,7 @@ async function drawProduct(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, l
   }
 
   if (hasQr) drawQr(ctx, lang, profile, W - PAD - QR, Math.min(qrTop, BOTTOM - MARK - 28 - 72 - QR));
-  drawSignature(ctx, lang, profile);
+  await drawSignature(ctx, lang, profile);
 }
 
 async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, lang: Lang) {
@@ -297,11 +259,11 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
 
   // Her name is the header, in display size.
   ctx.fillStyle = TEXT;
-  const name = fit(ctx, lang, profile.name || card.title, 500, W - PAD * 2, 124, 76);
+  const name = fit(ctx, lang, display(profile.name || card.title,lang), 500, W - PAD * 2, 124, 76);
   ctx.fillText(name.lines[0] ?? '', PAD - 2, PAD + name.size * 0.9);
   let y = PAD + name.size * 0.9 + 62;
   ctx.fillStyle = MUTED;
-  const sub = fit(ctx, lang, [profile.town, card.title || profile.work].filter(Boolean).join(' · '), 400, W - PAD * 2, 40, 28);
+  const sub = fit(ctx, lang, display([profile.town, card.title || profile.work].filter(Boolean).join(' · '),lang), 400, W - PAD * 2, 40, 28);
   ctx.fillText(sub.lines[0] ?? '', PAD, y);
   y += 44;
   ctx.fillStyle = LINE;
@@ -319,8 +281,10 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
     ctx.font = font(lang, size, 500);
     const price = rupees(it.price);
     const priceW = ctx.measureText(price).width;
-    // The gradient is kept for one phrase: the first price on the card.
-    if (i === 0) gradText(ctx, price, W - PAD - priceW, base, size);
+    if (i === 0) {
+      ctx.textAlign='left';
+      priceText(ctx, price, W - PAD - priceW, base, size);
+    }
     else {
       ctx.fillStyle = TEXT;
       ctx.fillText(price, W - PAD, base);
@@ -328,7 +292,7 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
     ctx.textAlign = 'left';
     ctx.fillStyle = TEXT;
     const label = it.unit ? `${it.name} · ${it.unit}` : it.name;
-    const nm = fit(ctx, lang, label, 400, W - PAD * 2 - priceW - 48, size, 26);
+    const nm = fit(ctx, lang, display(label,lang), 400, W - PAD * 2 - priceW - 48, size, 26);
     ctx.fillText(nm.lines[0] ?? '', PAD, base);
   });
 
@@ -340,7 +304,7 @@ async function drawRateCard(ctx: Ctx, card: CardOf<'poster'>, profile: Profile, 
   }
 
   if (hasQr) drawQr(ctx, lang, profile, W - PAD - QR, BOTTOM - MARK - 28 - 72 - QR);
-  drawSignature(ctx, lang, profile, card.lineEn ?? '');
+  await drawSignature(ctx, lang, profile, card.lineEn ?? '');
 }
 
 /** Draws the 1080x1350 poster and resolves with a PNG blob. */
@@ -363,4 +327,52 @@ export async function drawPoster(card: CardOf<'poster'>, profile: Profile, lang:
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('poster export failed'))), 'image/png');
   });
+}
+
+export async function drawDetails(customer: CardOf<'details'>['customer'], lang: Lang, payment?:{profile:Profile;amount:number}): Promise<Blob> {
+  await loadFonts(lang, [customer.name, ...customer.fields.flatMap(f => [f.label, f.value])].join(' '));
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas unavailable');
+  ctx.font = font(lang, 46, 500);
+  const rows = customer.fields.map(f => {
+    const lines: string[] = [];
+    let current = '';
+    for (const char of f.value) {
+      if (char === '\n' || ctx.measureText(current + char).width > W - PAD * 2) {
+        lines.push(current);
+        current = '';
+      }
+      if (char !== '\n') current += char;
+    }
+    lines.push(current);
+    return { label: f.label, lines };
+  });
+  canvas.height = 300 + (payment ? QR + 120 : 0) + rows.reduce((n, row) => n + 104 + 66 * row.lines.length, 0);
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, canvas.height);
+  ctx.fillStyle = TEXT;
+  ctx.font = font(lang, 62, 500);
+  ctx.fillText(customer.name, PAD, 116, W - 2 * PAD);
+  ctx.fillStyle = MUTED;
+  ctx.font = font(lang, 34, 400);
+  ctx.fillText(customer.updated, PAD, 182);
+  let y = 230;
+  for (const row of rows) {
+    ctx.fillStyle = LINE;
+    ctx.fillRect(PAD, y, W - 2 * PAD, 2);
+    ctx.fillStyle = MUTED;
+    ctx.font = font(lang, 36, 400);
+    ctx.fillText(row.label, PAD, y + 60, W - 2 * PAD);
+    ctx.font = font(lang, 46, 500);
+    ctx.fillStyle = TEXT;
+    for (const line of row.lines) {
+      y += 66;
+      ctx.fillText(line, PAD, y + 60, W - 2 * PAD);
+    }
+    y += 104;
+  }
+  if (payment) drawQr(ctx,lang,payment.profile,(W-QR)/2,y+16,payment.amount);
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(Error()), 'image/png'));
 }

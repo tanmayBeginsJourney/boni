@@ -3,6 +3,7 @@
 // language. Lines have variants picked by a hash of her words, so it does not repeat itself.
 import type { Chip, State, ToolName, TurnEvent, TurnRequest } from '../shared/types.js';
 import { chip, chipKeyOf, fallbackLine, isLine, line, type ChipKey, type LineKey } from '../shared/lines.js';
+import { PERSONAL, fill, BUSINESS, ACTIVITY } from '../shared/strings.js';
 import { customersCard } from '../shared/select.js';
 import { findItem, lastPricedItem, runTool, type Ctx } from './tools.js';
 
@@ -196,7 +197,7 @@ const THANKS = /धन्यवाद|शुक्रिया|थैंक|आ�
 const WHO_ARE_YOU = /(तुम|आप|तू)\s+(कौन|क्या)\s+(हो|है|हैं)|तुम्हारा नाम|आपका नाम क्या|(tum|aap|tu)\s+kaun\s+(ho|hai|hain)|who\s+are\s+you|what\s+are\s+you|your\s+name|(तू|तुम्ही)\s+कोण|તમે કોણ|ਤੁਸੀਂ ਕੌਣ|நீங்கள் யார்|நீ யார்|మీరు ఎవరు|నువ్వు ఎవరు/i;
 const TIRED = /थक|थकान|बहुत काम|thak|bahut kaam|bohot kaam|tired|exhausted|worn out|long day|दमले|दमली|થાકી|થાક|ਥੱਕ|களைப்ப|சோர்வ|అలసి/i;
 const PACK = /जार|डिब्ब|डब्ब|पैकेट|पैकिंग|थैली|बॉक्स|बाक्स|बोतल|शीशी|लेबल|jar|box|packet|packing|dabba|dabbe|thaili|bottle|pouch|label/;
-const SERVICE = /मेहंदी|मेंहदी|पार्लर|सिलाई|सिलती|टेलर|दर्जी|ब्यूटी|mehndi|mehendi|parlour|parlor|tailor|stitch|silai|salon|beauty|henna/;
+const SERVICE = /मेहंदी|मेंहदी|पार्लर|सिलाई|सिलती|टेलर|दर्जी|ब्यूटी|mehndi|mehendi|parlour|parlor|tailor|stitch|silai|salon|beauty|henna|repair|plumb|electric|मरम्मत|बिजली|tuition|ट्यूशन|योग|yoga|photo|dance/;
 const UNIT_ALIAS: Record<string, string> = { jar: 'जार', jars: 'जार', dabba: 'डिब्बा', dabbe: 'डिब्बा', packet: 'पैकेट', packets: 'पैकेट', box: 'बॉक्स', boxes: 'बॉक्स', piece: 'पीस', pieces: 'पीस' };
 
 const singular = (w: string) => (/^[a-z]+$/.test(w) ? w.replace(/(x|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1') : w);
@@ -300,12 +301,20 @@ function cleanName(words: { w: string; raw: string }[]): string {
 }
 
 function parseOrder(text: string, state: State): Plan | null {
-  const { time, rest } = extractTime(text);
+  const duration = state.profile?.kind === 'service' && /(\d+(?:\.\d+)?|one|two|ek|do|एक|दो)\s*(?:hours?|hrs?|ghante|ghanta|घंटे|घंटा)/iu.exec(asciiDigits(text));
+  const { time, rest } = extractTime(duration ? asciiDigits(text).replace(duration[0], ' ') : text);
   const els = elements(tokenize(rest));
   const firstNum = els.findIndex(isNum);
   const firstSeg = els.length ? els[0].seg : 0;
   const head = els.filter((e, i) => (firstNum < 0 || i < firstNum) && e.seg === firstSeg && isWord(e)) as { w: string; raw: string; seg: number }[];
-  const customer = cleanName(head);
+  const service = time && state.profile?.kind === 'service'
+    ? state.items.filter(i => norm(rest).includes(norm(i.name))).sort((a, b) => b.name.length - a.name.length)[0]
+    : undefined;
+  const start = service ? norm(rest).indexOf(norm(service.name)) : -1;
+  const customer = service
+    ? cleanName(elements(tokenize(rest.slice(0, start) + ' ' + rest.slice(start + service.name.length))).filter(isWord)
+      .filter(e => !/^(shaam|sham|subah|morning|evening|cash|upi|nakad|नकद|यूपीआई)$/i.test(e.w)))
+    : cleanName(head);
   if (!customer) return null;
   let qty: number | undefined;
   let unitWord: string | undefined;
@@ -340,10 +349,18 @@ function parseOrder(text: string, state: State): Plan | null {
       ...(qty !== undefined ? { qty } : {}),
       day: dayEl ? DAYS[dayEl.w] : 'today',
       ...(time ? { time } : {}),
+      ...(time && duration ? { hours: Number(duration[1]) || (/^(one|ek|एक)$/iu.test(duration[1]) ? 1 : 2) } : {}),
+      ...(methodOf(text) ? { method: methodOf(text) } : {}),
       ...(total !== undefined ? { total } : {}),
       ...(advance !== undefined ? { advance } : {}),
     },
   };
+}
+
+function methodOf(text: string) {
+  if (/\bupi\b|यूपीआई/i.test(text)) return 'upi';
+  if (/\b(cash|nakad)\b|नकद/i.test(text)) return 'cash';
+  return undefined;
 }
 
 function parsePayment(text: string, state: State): Plan | null {
@@ -368,7 +385,7 @@ function parsePayment(text: string, state: State): Plan | null {
     if (owing.length !== 1) return { kind: 'say', line: 'hint_payment', chips: ['who_owes'] };
     customer = owing[0].name;
   }
-  return { kind: 'tool', tool: 'record_payment', input: { customer, ...(full ? { full: true } : { amount }) } };
+  return { kind: 'tool', tool: 'record_payment', input: { customer, method: methodOf(text), ...(full ? { full: true } : { amount }) } };
 }
 
 function parseProfile(text: string): Plan | null {
@@ -437,6 +454,76 @@ export function plan(req: Pick<TurnRequest, 'text' | 'state' | 'history' | 'lang
   const tool = (t: ToolName, input: Record<string, unknown>): Plan => ({ kind: 'tool', tool: t, input });
   if (!text) return say(state.profile ? 'unsure' : 'first', state.profile ? HELP_CHIPS : []);
 
+  const detail = asciiDigits(text).match(/^(?:ye\s+|ये\s+)?(.+?)\s+(?:ka|ki|का|की)\s+(.+)$/iu);
+  if (detail && !req.photo) {
+    const [, customer, body] = detail;
+    const fields = [...body.matchAll(/(?:^|[\s,:])(seena|kamar|lambai|baazu|chest|waist|length|sleeve|सीना|कमर|लंबाई|बाज़ू)\s*[:=]?\s*(\d+(?:\.\d+)?)(?:\s*(cm|inches|inch|इंच))?(?=$|[\s,।!?]|\.(?!\d))/giu)]
+      .map(m => ({ label: m[1], value: [m[2], m[3]].filter(Boolean).join(' ') }));
+    if (fields.length && /naap|नाप|kar do|कर दो|save/i.test(body)) return tool('customer_details', { customer, fields });
+    if (/^(?:naap|नाप|details)(?:\s+(?:dena|do|dikhao|देना|दिखाओ|दो))?[.!।]?$/iu.test(body.trim())) return tool('customer_details', { customer });
+  }
+  const b = BUSINESS[req.lang];
+  const phrase = asciiDigits(text).replace(/[.!।?]+$/,'').trim();
+  const settlement = phrase.match(/^(.+?)(?: #(\d+))?$/);
+  if (settlement && [b.kept,b.returned].some(k=>k.toLowerCase()===settlement[1].toLowerCase())) {
+    const pending = state.orders.filter(o=>o.status==='cancelled' && o.refundDue && (!settlement[2] || o.id===Number(settlement[2])));
+    if (pending.length!==1) return say('unsure');
+    return tool('update_order',{id:pending[0].id,action:settlement[1].toLowerCase()===b.kept.toLowerCase()?'keep':'refund'});
+  }
+  const rate = phrase.match(/^(.{1,60}?)\s+(?:ka rate|ki keemat|का रेट|की कीमत|rate|price)\s+₹?\s*(\d+)$/i);
+  if(rate) return tool('set_price',{item:rate[1],price:Number(rate[2])});
+  if (state.profile && /^(talk normally,? yaar|casual|tum se baat karo|तुम से बात करो)$/i.test(phrase)) return tool('save_profile',{tone:'casual'});
+  if (state.profile && /^(aap se baat karo|आप से बात करो|respectful)$/i.test(phrase)) return tool('save_profile',{tone:'respectful'});
+  if (state.profile && /^[a-z0-9._-]+@[a-z]{2,}$/i.test(phrase)) return tool('save_profile',{upi:phrase});
+  const account = phrase.match(/^(.+?) (?:ka khata|का खाता|का हिसाब)(?: dikhao| दिखाओ)?$/i);
+  if (account && state.orders.some(o=>o.customer.toLowerCase().includes(account[1].toLowerCase()))) return tool('business_report',{view:'statement',customer:account[1]});
+  const cancel=phrase.match(/^(.+?) (?:ki|ka|की|का) (?:booking|order|बुकिंग|ऑर्डर) (?:cancel|कैंसिल|रद्द)(?: kar do| कर दो)?$/iu);
+  if(cancel) return tool('update_order',{customer:cancel[1],status:'cancelled'});
+  const ready=phrase.match(/^(.+?) (?:ka|ki|का|की) .+? (?:taiyaar|taiyar|ready|तैयार) (?:hai|है)$/iu);
+  if(ready) return tool('update_order',{customer:ready[1],action:'ready'});
+  const repeat=phrase.match(/^(.+?) (?:ka |का )?(?:pichhli baar jaisa|पिछली बार जैसा|repeat) (kal|aaj|कल|आज|tomorrow|today)$/iu);
+  if(repeat) return tool('repeat_order',{customer:repeat[1],day:/^(kal|कल|tomorrow)$/iu.test(repeat[2])?'tomorrow':'today'});
+  const receipt=phrase.match(/^(.+?) (?:ki|की) (?:raseed|receipt|रसीद)(?: bana do| बना दो)?$/iu);
+  if(receipt) return tool('business_report',{view:'receipt',customer:receipt[1]});
+  const returns=phrase.match(/^(.+?) (?:ne|ने) (\d+) .+? (?:wapas kiye|वापस किए|वापस किये)$/iu);
+  if(returns) return tool('update_order',{customer:returns[1],action:'return',quantity:Number(returns[2])});
+  const supplied=phrase.match(/^(?:(.+?) (?:ko|को) )?(\d+) (?:mein se|में से) (\d+) .+? (?:de diye|दे दिए)$/iu);
+  if(supplied) {
+    const candidates=state.orders.filter(o=>o.status==='open'&&o.qty===Number(supplied[2])&&(!supplied[1]||o.customer.toLowerCase()===supplied[1].toLowerCase()));
+    if(candidates.length!==1)return say('unsure');
+    return tool('update_order',{id:candidates[0].id,action:'partial',quantity:Number(supplied[3])});
+  }
+  const monthlyStart=phrase.match(/^(.+?) (?:ka|का) (.+?) (kal|aaj|कल|आज) (?:se|से),? (?:mahine ka|महीने का) (\d+)$/iu);
+  if(monthlyStart)return tool('manage_plan',{customer:monthlyStart[1],item:monthlyStart[2],day:/^(kal|कल)$/iu.test(monthlyStart[3])?'tomorrow':'today',fee:Number(monthlyStart[4]),action:'start'});
+  if(/^(?:kisne is mahine nahin diya|किसने इस महीने नहीं दिया|unpaid monthly bills)$/iu.test(phrase))return tool('business_report',{view:'unpaid'});
+  if(/^(?:kal ke order ke liye kya laana hai|कल के ऑर्डर के लिए क्या लाना है)$/iu.test(phrase))return tool('business_report',{view:'shopping'});
+  const monthly=phrase.match(/^(.+?) (?:ko|को) (?:roz|रोज|रोज़) (.+?)[, ]+\s*(\d+) (?:mahina|महीना|per month)$/iu);
+  if(monthly) return tool('manage_plan',{customer:monthly[1],action:'start',item:monthly[2],day:'today',fee:Number(monthly[3])});
+  const report = phrase.match(/^(receipt|statement|रसीद)(?: for)?\s+(.+)$/i);
+  if (report) return tool('business_report',{view:report[1].toLowerCase()==='statement'?'statement':'receipt',customer:report[2]});
+  if (/^(shopping list|खरीदारी की सूची|kal ki shopping list)$/i.test(phrase)) return tool('business_report',{view:'shopping'});
+  if (/^(weekly summary|this week|इस हफ़्ते)$/i.test(phrase)) return tool('business_report',{view:'weekly'});
+  if (/^(cash and upi|cash upi|cash aur upi)$/i.test(phrase)) return tool('business_report',{view:'methods'});
+  const job = phrase.match(/^(cancel|ready|deliver|refund|return|partial)(?: order)?(?: for)?\s+(.+?)(?:\s+(\d+))?$/i);
+  if (job && state.orders.some(o=>o.customer.toLowerCase()===job[2].toLowerCase())) {
+    const action=job[1].toLowerCase();
+    const n=job[3]?Number(job[3]):undefined;
+    if (action==='cancel' && !n) return tool('update_order',{customer:job[2],status:'cancelled'});
+    if (action==='deliver' && !n) return tool('update_order',{customer:job[2],status:'delivered'});
+    if (action==='ready' || action==='partial' || action==='return') return tool('update_order',{customer:job[2],action,quantity:n});
+  }
+  const expense = asciiDigits(text).match(/^(?:paid\s+)?(rent|electricity bill|travel expense|bijli ka bill|kiraya|बिजली का बिल|किराया|आने-जाने में)\s+₹?\s*(\d+)(?:\s+(?:cash|upi|nakad|नकद|यूपीआई)(?: se| से)?)?[।.!]?$/i);
+  if (expense) return tool('record_expense', { note: expense[1], amount: Number(expense[2]), method: methodOf(text) });
+
+  if (state.profile?.kind === 'service') {
+    const rows = asciiDigits(text).replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/[.!।]+$/u, '').split(/[,،\n]+/).map(part => {
+      const match = part.trim().match(/^(threading|facial|mehndi|mehendi|waxing|haircut|थ्रेडिंग|फेशियल|मेहंदी|वैक्सिंग)\s+(?:₹\s*)?(.+)$/iu);
+      if (!match) return null;
+      const price = elements(tokenize(match[2]));
+      return price.length === 1 && isNum(price[0]) ? { name: match[1], price: price[0].num } : null;
+    });
+    if (rows.every(Boolean)) return tool('set_rates', { rates: rows });
+  }
   const priced = () => lastPricedItem(state);
   const step = (dir: 'up' | 'down', arg?: string): Plan => {
     const it = (arg && findItem(state, arg)) || priced();
@@ -448,7 +535,9 @@ export function plan(req: Pick<TurnRequest, 'text' | 'state' | 'history' | 'lang
     return it ? tool('make_poster', { item: it.name }) : say('hint_price', ['work_price']);
   };
   const reminder = (arg?: string): Plan => {
-    const to = arg || customersCard(state).rows.find((r) => r.balance > 0)?.name;
+    const due=customersCard(state).rows.filter(r=>r.balance>0);
+    if (!arg && due.length>1) return tool('show',{view:'customers'});
+    const to = arg || due[0]?.name;
     return to ? tool('draft_message', { customer: to, purpose: 'payment_reminder' }) : say('customers_none', ['new_order']);
   };
 
@@ -517,6 +606,9 @@ export function plan(req: Pick<TurnRequest, 'text' | 'state' | 'history' | 'lang
     const named = customersCard(state).rows.find((r) => norm(text).includes(norm(r.name)));
     return reminder(named?.name);
   }
+  if (state.profile?.kind === 'service' && hasAnyDay && extractTime(text).time) {
+    return parseOrder(text, state) ?? say('hint_order');
+  }
   // 7. A cost list that says how many were made or how long it took.
   if (nums.length && (has(MADE) || has(HOURS)) && !has(ADVANCE)) {
     const p = parseCost(text, state, {}, req.lang);
@@ -557,19 +649,28 @@ export type BrainTrace = { plan: Plan; say: string; state: State; wrote: boolean
 
 /** Runs one turn through the rule parser, emitting the same events as the agent. */
 export function brainTurn(req: TurnRequest, emit: (e: TurnEvent) => void): BrainTrace {
-  const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState };
+  const ctx: Ctx = { today: req.today, now: req.now, lang: req.lang, undoState: req.undoState, activity: req.activity };
   let p: Plan;
   try {
     p = plan(req);
   } catch (e) {
-    console.error('[saathi] brain could not parse', e instanceof Error ? e.message : e);
+    console.error('[saathi] brain could not parse');
     p = { kind: 'say', line: 'retry', chips: [] };
+  }
+  if (req.photo && !(p.kind === 'tool' && p.tool === 'make_poster')) {
+    const say = ACTIVITY[req.lang].vision;
+    emit({ type: 'say', text: say });
+    emit({ type: 'chips', chips: [] });
+    emit({ type: 'state', state: req.state, wrote: false });
+    return { plan: { kind: 'say', line: 'retry', chips: [] }, say, state: req.state, wrote: false };
   }
   const chipsOf = (keys: ChipKey[]): Chip[] => keys.slice(0, 3).map((k) => chip(k, req.lang));
   // Her words pick the wording; the turn number shifts it, so saying the same thing twice is not answered twice the same.
   const seed = `${req.text.trim()}|${req.history.length}`;
   if (p.kind === 'say') {
-    const say = line(p.line, req.lang, p.vars, seed);
+    const say = p.line==='whoami' && req.state.profile?.assistant
+      ? fill(PERSONAL[req.lang].intro,{name:req.state.profile.assistant}).split(/[.।]/)[0]
+      : line(p.line, req.lang, p.vars, seed);
     emit({ type: 'say', text: say });
     emit({ type: 'chips', chips: chipsOf(p.chips) });
     emit({ type: 'state', state: req.state, wrote: false });
@@ -580,8 +681,8 @@ export function brainTurn(req: TurnRequest, emit: (e: TurnEvent) => void): Brain
   let say: string;
   let chips: Chip[];
   if (out.result.error !== undefined || !out.card) {
-    say = out.errorLine ?? line('unsure', req.lang, {}, seed);
-    chips = chipsOf(HELP_CHIPS);
+    say = out.ask?.question ?? out.errorLine ?? line('unsure', req.lang, {}, seed);
+    chips = out.ask?.options.map(label=>({label})) ?? chipsOf(HELP_CHIPS);
   } else {
     emit({ type: 'card', card: out.card, tool: p.tool });
     say =

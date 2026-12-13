@@ -1,0 +1,103 @@
+/* Boni chat kit. Every value is a token from tokens.json. Classes are prefixed bn-. */
+.bn-root{font-family:var(--font-ui);font-size:16px;line-height:22px;color:var(--text);-webkit-font-smoothing:antialiased;text-size-adjust:100%}
+.bn-root *,.bn-root *::before,.bn-root *::after{box-sizing:border-box}
+:where(.bn-root button){font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.bn-root button:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.bn-ic{display:block;flex:none}
+.bn-mark{display:block;width:auto;flex:none}
+
+/* wallpaper: flat cream plus the doodle tile, tinted by a token through a mask */
+.bn-wall{position:relative;isolation:isolate;background:var(--wallpaper)}
+.bn-wall::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--wallpaper-doodle);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 310 248%22 width=%22310%22 height=%22248%22%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cg transform=%22translate%2825.3 29.9%29 rotate%28-16%29 scale%281.34%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M2 13l4 4L15 7M10.5 16l1.5 1.5L21 7.5%22/%3E%3C/g%3E%3Cg transform=%22translate%2894.8 32.2%29 rotate%28-24%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Crect x=%222.5%22 y=%228.5%22 width=%2219%22 height=%227%22 rx=%221.5%22/%3E%3Cpath d=%22M6 8.5v3M9.5 8.5v2M13 8.5v3M16.5 8.5v2%22/%3E%3C/g%3E%3Cg transform=%22translate%28153.6 37.7%29 rotate%28-24%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Crect x=%227%22 y=%222.5%22 width=%2210%22 height=%2219%22 rx=%222.5%22/%3E%3Cpath d=%22M11 18h2%22/%3E%3C/g%3E%3Cg transform=%22translate%28211.9 29.9%29 rotate%28-16%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z%22/%3E%3C/g%3E%3Cg transform=%22translate%28279.8 33.5%29 rotate%28-16%29 scale%281.25%29 translate%28-12 -12%29%22%3E%3Crect x=%223.5%22 y=%227%22 width=%2217%22 height=%224%22 rx=%221.5%22/%3E%3Cpath d=%22M6 11v7M9 11v7M12 11v7M15 11v7M18 11v7%22/%3E%3C/g%3E%3Cg transform=%22translate%2832.9 91.2%29 rotate%28-16%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Crect x=%226%22 y=%226%22 width=%2212%22 height=%225%22 rx=%221.5%22/%3E%3Crect x=%226%22 y=%2211%22 width=%2212%22 height=%225%22 rx=%221%22/%3E%3Crect x=%226%22 y=%2216%22 width=%2212%22 height=%225%22 rx=%221.5%22/%3E%3Cpath d=%22M8.5 6V4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v2%22/%3E%3C/g%3E%3Cg transform=%22translate%2894.7 92.9%29 rotate%28-6%29 scale%281.29%29 translate%28-12 -12%29%22%3E%3Crect x=%227%22 y=%223%22 width=%2210%22 height=%223%22 rx=%221%22/%3E%3Crect x=%227%22 y=%2218%22 width=%2210%22 height=%223%22 rx=%221%22/%3E%3Cpath d=%22M9 6v12M15 6v12M9 9.5l6 2M9 13l6 2%22/%3E%3C/g%3E%3Cg transform=%22translate%28154.5 98.9%29 rotate%2820%29 scale%281.17%29 translate%28-12 -12%29%22%3E%3Ccircle cx=%226%22 cy=%226.5%22 r=%223%22/%3E%3Ccircle cx=%226%22 cy=%2217.5%22 r=%223%22/%3E%3Cpath d=%22M8.3 8.6 20 19M8.3 15.4 20 5%22/%3E%3C/g%3E%3Cg transform=%22translate%28221.1 95.8%29 rotate%288%29 scale%281.12%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M5 4.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z%22/%3E%3C/g%3E%3Cg transform=%22translate%28276.2 92.9%29 rotate%2820%29 scale%281.28%29 translate%28-12 -12%29%22%3E%3Crect x=%229%22 y=%223%22 width=%226%22 height=%2211%22 rx=%223%22/%3E%3Cpath d=%22M6 11a6 6 0 0 0 12 0M12 17v4%22/%3E%3C/g%3E%3Cg transform=%22translate%2828.0 161.7%29 rotate%28-16%29 scale%281.23%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6%22/%3E%3C/g%3E%3Cg transform=%22translate%2888.3 152.8%29 rotate%2812%29 scale%281.21%29 translate%28-12 -12%29%22%3E%3Crect x=%228%22 y=%223%22 width=%228%22 height=%223%22 rx=%221%22/%3E%3Cpath d=%22M7.5 8h9a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-8A2.5 2.5 0 0 1 7.5 8zM9 14h6%22/%3E%3C/g%3E%3Cg transform=%22translate%28161.5 149.1%29 rotate%2820%29 scale%281.19%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M6 8h12l1 13H5zM9 8V6.5a3 3 0 0 1 6 0V8%22/%3E%3C/g%3E%3Cg transform=%22translate%28214.9 155.0%29 rotate%2812%29 scale%281.12%29 translate%28-12 -12%29%22%3E%3Crect x=%224%22 y=%225%22 width=%2216%22 height=%2215%22 rx=%222.5%22/%3E%3Cpath d=%22M4 10h16M8 3v4M16 3v4M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate%28273.3 151.8%29 rotate%28-16%29 scale%281.12%29 translate%28-12 -12%29%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%222.2%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%280 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%2872 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%28144 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%28216 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%28288 12 12%29%22/%3E%3C/g%3E%3Cg transform=%22translate%2833.8 219.1%29 rotate%2812%29 scale%281.17%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M7 4h11M7 9h11M7 4h3.5a5 5 0 0 1 0 10H7l8.5 7%22/%3E%3C/g%3E%3Cg transform=%22translate%2891.4 219.4%29 rotate%28-24%29 scale%281.34%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4%22/%3E%3C/g%3E%3Cg transform=%22translate%28153.0 218.6%29 rotate%2812%29 scale%281.11%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M6.5 12h11l-1.5 9h-8zM6 12a6 5.5 0 0 1 12 0M12 3.5v3%22/%3E%3C/g%3E%3Cg transform=%22translate%28220.8 211.8%29 rotate%288%29 scale%281.20%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M5 19 19 5%22/%3E%3Ccircle cx=%2217.3%22 cy=%226.7%22 r=%221.1%22/%3E%3Cpath d=%22M17.3 6.7c-6-3-10 2-6 4.5s2 7-5 6%22/%3E%3C/g%3E%3Cg transform=%22translate%28284.8 217.0%29 rotate%28-10%29 scale%281.21%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5L21 12l-8.5 8.5z%22/%3E%3Ccircle cx=%228%22 cy=%228%22 r=%221.2%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 0 0/310px 248px repeat;mask:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 310 248%22 width=%22310%22 height=%22248%22%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cg transform=%22translate%2825.3 29.9%29 rotate%28-16%29 scale%281.34%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M2 13l4 4L15 7M10.5 16l1.5 1.5L21 7.5%22/%3E%3C/g%3E%3Cg transform=%22translate%2894.8 32.2%29 rotate%28-24%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Crect x=%222.5%22 y=%228.5%22 width=%2219%22 height=%227%22 rx=%221.5%22/%3E%3Cpath d=%22M6 8.5v3M9.5 8.5v2M13 8.5v3M16.5 8.5v2%22/%3E%3C/g%3E%3Cg transform=%22translate%28153.6 37.7%29 rotate%28-24%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Crect x=%227%22 y=%222.5%22 width=%2210%22 height=%2219%22 rx=%222.5%22/%3E%3Cpath d=%22M11 18h2%22/%3E%3C/g%3E%3Cg transform=%22translate%28211.9 29.9%29 rotate%28-16%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z%22/%3E%3C/g%3E%3Cg transform=%22translate%28279.8 33.5%29 rotate%28-16%29 scale%281.25%29 translate%28-12 -12%29%22%3E%3Crect x=%223.5%22 y=%227%22 width=%2217%22 height=%224%22 rx=%221.5%22/%3E%3Cpath d=%22M6 11v7M9 11v7M12 11v7M15 11v7M18 11v7%22/%3E%3C/g%3E%3Cg transform=%22translate%2832.9 91.2%29 rotate%28-16%29 scale%281.24%29 translate%28-12 -12%29%22%3E%3Crect x=%226%22 y=%226%22 width=%2212%22 height=%225%22 rx=%221.5%22/%3E%3Crect x=%226%22 y=%2211%22 width=%2212%22 height=%225%22 rx=%221%22/%3E%3Crect x=%226%22 y=%2216%22 width=%2212%22 height=%225%22 rx=%221.5%22/%3E%3Cpath d=%22M8.5 6V4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v2%22/%3E%3C/g%3E%3Cg transform=%22translate%2894.7 92.9%29 rotate%28-6%29 scale%281.29%29 translate%28-12 -12%29%22%3E%3Crect x=%227%22 y=%223%22 width=%2210%22 height=%223%22 rx=%221%22/%3E%3Crect x=%227%22 y=%2218%22 width=%2210%22 height=%223%22 rx=%221%22/%3E%3Cpath d=%22M9 6v12M15 6v12M9 9.5l6 2M9 13l6 2%22/%3E%3C/g%3E%3Cg transform=%22translate%28154.5 98.9%29 rotate%2820%29 scale%281.17%29 translate%28-12 -12%29%22%3E%3Ccircle cx=%226%22 cy=%226.5%22 r=%223%22/%3E%3Ccircle cx=%226%22 cy=%2217.5%22 r=%223%22/%3E%3Cpath d=%22M8.3 8.6 20 19M8.3 15.4 20 5%22/%3E%3C/g%3E%3Cg transform=%22translate%28221.1 95.8%29 rotate%288%29 scale%281.12%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M5 4.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z%22/%3E%3C/g%3E%3Cg transform=%22translate%28276.2 92.9%29 rotate%2820%29 scale%281.28%29 translate%28-12 -12%29%22%3E%3Crect x=%229%22 y=%223%22 width=%226%22 height=%2211%22 rx=%223%22/%3E%3Cpath d=%22M6 11a6 6 0 0 0 12 0M12 17v4%22/%3E%3C/g%3E%3Cg transform=%22translate%2828.0 161.7%29 rotate%28-16%29 scale%281.23%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6%22/%3E%3C/g%3E%3Cg transform=%22translate%2888.3 152.8%29 rotate%2812%29 scale%281.21%29 translate%28-12 -12%29%22%3E%3Crect x=%228%22 y=%223%22 width=%228%22 height=%223%22 rx=%221%22/%3E%3Cpath d=%22M7.5 8h9a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-8A2.5 2.5 0 0 1 7.5 8zM9 14h6%22/%3E%3C/g%3E%3Cg transform=%22translate%28161.5 149.1%29 rotate%2820%29 scale%281.19%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M6 8h12l1 13H5zM9 8V6.5a3 3 0 0 1 6 0V8%22/%3E%3C/g%3E%3Cg transform=%22translate%28214.9 155.0%29 rotate%2812%29 scale%281.12%29 translate%28-12 -12%29%22%3E%3Crect x=%224%22 y=%225%22 width=%2216%22 height=%2215%22 rx=%222.5%22/%3E%3Cpath d=%22M4 10h16M8 3v4M16 3v4M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01%22/%3E%3C/g%3E%3Cg transform=%22translate%28273.3 151.8%29 rotate%28-16%29 scale%281.12%29 translate%28-12 -12%29%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%222.2%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%280 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%2872 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%28144 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%28216 12 12%29%22/%3E%3Cellipse cx=%2212%22 cy=%225.8%22 rx=%222.3%22 ry=%223.3%22 transform=%22rotate%28288 12 12%29%22/%3E%3C/g%3E%3Cg transform=%22translate%2833.8 219.1%29 rotate%2812%29 scale%281.17%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M7 4h11M7 9h11M7 4h3.5a5 5 0 0 1 0 10H7l8.5 7%22/%3E%3C/g%3E%3Cg transform=%22translate%2891.4 219.4%29 rotate%28-24%29 scale%281.34%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4%22/%3E%3C/g%3E%3Cg transform=%22translate%28153.0 218.6%29 rotate%2812%29 scale%281.11%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M6.5 12h11l-1.5 9h-8zM6 12a6 5.5 0 0 1 12 0M12 3.5v3%22/%3E%3C/g%3E%3Cg transform=%22translate%28220.8 211.8%29 rotate%288%29 scale%281.20%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M5 19 19 5%22/%3E%3Ccircle cx=%2217.3%22 cy=%226.7%22 r=%221.1%22/%3E%3Cpath d=%22M17.3 6.7c-6-3-10 2-6 4.5s2 7-5 6%22/%3E%3C/g%3E%3Cg transform=%22translate%28284.8 217.0%29 rotate%28-10%29 scale%281.21%29 translate%28-12 -12%29%22%3E%3Cpath d=%22M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5L21 12l-8.5 8.5z%22/%3E%3Ccircle cx=%228%22 cy=%228%22 r=%221.2%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 0 0/310px 248px repeat}
+
+/* header */
+.bn-header{display:flex;align-items:center;gap:var(--space-2);height:var(--header-h);padding:0 var(--space-1);background:var(--header);color:var(--ink)}
+.bn-iconbtn{width:var(--tap-min);height:var(--tap-min);display:grid;place-items:center;border-radius:var(--radius-full);color:var(--ink);flex:none}
+.bn-iconbtn--quiet{color:var(--text-muted);margin-right:calc(var(--space-3) * -1)}
+.bn-avatar{width:var(--avatar-size);height:var(--avatar-size);border-radius:var(--radius-full);background:var(--ink);color:var(--yellow-300);display:grid;place-items:center;flex:none}
+.bn-avatar--sm{width:36px;height:36px}
+.bn-header__text{flex:1;min-width:0;padding-left:var(--space-1)}
+.bn-header__name{font-size:17px;line-height:22px;font-weight:600;color:var(--text)}
+.bn-header__status{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--text-muted)}
+.bn-live{display:inline-flex;align-items:center;gap:var(--bar-gap);height:12px}
+.bn-live i{width:var(--bar-w);border-radius:var(--radius-full);background:var(--ink);height:5px;animation:bn-live 900ms ease-in-out infinite}
+.bn-live i:nth-child(2){animation-delay:150ms} .bn-live i:nth-child(3){animation-delay:300ms} .bn-live i:nth-child(4){animation-delay:450ms}
+@keyframes bn-live{0%,100%{height:4px}50%{height:12px}}
+@media (prefers-reduced-motion:reduce){.bn-live i{animation:none;height:9px} .bn-live i:nth-child(odd){height:5px}}
+
+/* thread */
+.bn-thread{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) 0}
+.bn-row{display:flex;padding:0 var(--space-3)}
+.bn-row--out{justify-content:flex-end}
+.bn-day{display:flex;justify-content:center;padding:var(--space-1) 0}
+.bn-day span{padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm);background:var(--surface);box-shadow:var(--shadow-bubble);font-size:12px;line-height:16px;color:var(--text-muted)}
+
+/* bubbles */
+.bn-bubble{max-width:82%;padding:7px 10px 6px;border-radius:var(--radius-lg);background:var(--bubble-in);box-shadow:var(--shadow-bubble)}
+.bn-bubble--in{border-top-left-radius:var(--radius-xs)}
+.bn-bubble--out{background:var(--bubble-out);border-top-right-radius:var(--radius-xs)}
+.bn-bubble--card{padding:4px 4px 6px;width:272px;max-width:82%}
+.bn-bubble--card .bn-meta{padding-right:6px}
+.bn-text{margin:0;font-size:16px;line-height:22px;color:var(--text)}
+.bn-text b{font-weight:600}
+.bn-meta{display:flex;justify-content:flex-end;align-items:center;gap:var(--space-1);margin-top:2px;font-size:12px;line-height:16px;color:var(--text-muted)}
+.bn-tick{display:inline-flex;color:var(--text-muted)}
+.bn-tick--read{color:var(--tick-read)}
+
+/* voice note: the bar from the mark, played in ink */
+.bn-voice{display:flex;align-items:center;gap:10px;padding:2px 0 0}
+.bn-play{width:40px;height:40px;border-radius:var(--radius-full);background:var(--ink);color:var(--yellow-300);display:grid;place-items:center;flex:none}
+.bn-play .bn-ic{margin-left:2px}
+.bn-voice__body{min-width:0}
+.bn-wave{display:flex;align-items:center;gap:var(--bar-gap);height:30px}
+.bn-wave i{display:block;flex:none;width:var(--bar-w);height:calc(var(--h) * 1%);min-height:4px;border-radius:var(--radius-full);background:var(--wave-rest)}
+.bn-wave i.is-played{background:var(--ink)}
+.bn-voice__foot{display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);margin-top:2px;font-size:12px;line-height:16px;color:var(--text-muted)}
+.bn-voice__foot .bn-meta{margin-top:0}
+
+/* quick replies: one tap answers under an assistant question */
+.bn-quick{display:flex;flex-wrap:wrap;gap:var(--space-2);padding:0 var(--space-3)}
+.bn-quick__btn{min-height:40px;padding:0 var(--space-4);border-radius:var(--radius-full);background:var(--surface);box-shadow:var(--shadow-bubble);font-size:14px;line-height:20px;font-weight:600;color:var(--text)}
+.bn-quick__btn:active{background:var(--yellow-100)}
+
+/* cards: what Boni makes. Display face, yellow head. */
+.bn-card{font-family:var(--font-display);border-radius:var(--radius-md);overflow:hidden;background:var(--surface);border:1px solid var(--line)}
+.bn-card__head{position:relative;display:flex;align-items:center;gap:var(--space-2);height:40px;padding:0 var(--space-3);background:var(--yellow-300);color:var(--ink);overflow:hidden}
+.bn-card__head::after{content:"";position:absolute;inset:0 0 0 45%;background-image:radial-gradient(circle,var(--ink) 1.3px,rgba(0,0,0,0) 1.7px);background-size:7px 7px;opacity:.16;-webkit-mask:linear-gradient(to right,rgba(0,0,0,0),#000);mask:linear-gradient(to right,rgba(0,0,0,0),#000)}
+.bn-card__label{font-size:12px;line-height:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding-top:1px}
+.bn-card__body{padding:var(--space-3)}
+.bn-card__subject{font-size:20px;line-height:26px;font-weight:600;color:var(--text)}
+.bn-card__when{font-size:15px;line-height:20px;color:var(--text-muted);margin-bottom:var(--space-2)}
+.bn-card__row{display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);padding:7px 0;border-top:1px dashed var(--line);font-size:16px;line-height:22px;color:var(--text)}
+.bn-card__val{display:inline-flex;align-items:center;gap:var(--space-2);font-weight:600}
+.bn-card__total{display:flex;justify-content:space-between;align-items:center;margin-top:var(--space-1);padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);background:var(--yellow-100)}
+.bn-amount{font-size:30px;line-height:34px;font-weight:700;color:var(--text)}
+.bn-chip{display:inline-flex;align-items:center;height:22px;padding:0 var(--space-2);border-radius:var(--radius-full);font-size:12px;line-height:16px;font-weight:700;letter-spacing:.02em}
+.bn-chip--paid{background:var(--paid-soft);color:var(--paid)}
+.bn-chip--due{background:var(--due-soft);color:var(--due)}
+.bn-card__total--paid{background:var(--paid-soft)}
+.bn-card__total-label{font-size:14px;line-height:20px;font-weight:700;color:var(--text)}
+.bn-card__total + .bn-card__row{border-top:0;margin-top:2px}
+.bn-card__row > span:first-child{flex:none}
+.bn-card__row .bn-card__val{text-align:right;justify-content:flex-end;flex-wrap:wrap}
+.bn-card__note{margin-top:var(--space-2);font-size:14px;line-height:20px;color:var(--text-muted)}
+.bn-card__grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-1);margin-bottom:var(--space-2)}
+.bn-card__cell{padding:5px var(--space-2);border-radius:var(--radius-sm);background:var(--yellow-100)}
+.bn-card__cell span{display:block;font-size:12px;line-height:16px;color:var(--text-muted)}
+.bn-card__cell b{display:block;font-size:18px;line-height:22px;font-weight:700;color:var(--text)}
+.bn-card__photo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-1);height:124px;background:var(--wallpaper);color:var(--text-muted);font-size:12px;line-height:16px}
+.bn-card__qr{display:flex;align-items:center;gap:var(--space-3);margin-top:var(--space-2);padding:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-sm);font-size:14px;line-height:20px;color:var(--text-muted)}
+.bn-card__qr .bn-ic{color:var(--ink)}
+.bn-card__qr b{display:block;font-size:16px;line-height:22px;font-weight:600;color:var(--text)}
+
+/* composer */
+.bn-composer{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2)}
+.bn-input{flex:1;min-width:0;display:flex;align-items:center;gap:var(--space-2);height:var(--tap-min);padding:0 var(--space-4);border-radius:var(--radius-full);background:var(--surface);box-shadow:var(--shadow-bubble)}
+.bn-input__ph{flex:1;font-size:16px;line-height:22px;color:var(--text-muted)}
+.bn-mic{width:var(--mic-size);height:var(--mic-size);border-radius:var(--radius-full);background:var(--ink);color:var(--yellow-300);display:grid;place-items:center;flex:none;box-shadow:var(--shadow-float)}
+.bn-mic--rec{background:var(--yellow-500);color:var(--ink);box-shadow:0 0 0 6px rgba(255,214,10,0.35),var(--shadow-float)}
+.bn-input--rec{gap:10px}
+.bn-recdot{width:10px;height:10px;border-radius:var(--radius-full);background:var(--rec);flex:none}
+.bn-rectime{font-size:16px;line-height:22px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.bn-input--rec .bn-wave{height:24px;flex:none}
+.bn-rechint{flex:1;min-width:0;text-align:right;font-size:12px;line-height:16px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -1,6 +1,7 @@
 // The Hono app: POST /api/turn, POST /api/speak, POST /api/poster-image and GET /api/health. Stateless, no filesystem reads,
 // so the same export runs under Node (server/index.ts) and Vercel.
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { Health, PosterImageRequest, TurnEvent } from '../shared/types.js';
 import { z } from 'zod';
 import { hasKey, parseTurnRequest, photoSchema, runTurn } from './agent.js';
@@ -16,6 +17,10 @@ const NDJSON = {
 };
 
 export const app = new Hono();
+app.use('/api/speak', bodyLimit({ maxSize: 16_384 }));
+app.use('/api/listen', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
+app.use('/api/turn', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
+app.use('/api/poster-image', bodyLimit({ maxSize: 3 * 1024 * 1024 }));
 
 app.get('/api/health', (c) => {
   const body: Health = { ok: true, brain: hasKey() ? 'claude' : 'demo', ears: hasEars() };
@@ -48,7 +53,7 @@ app.post('/api/turn', async (c) => {
       try {
         await runTurn(req, emit);
       } catch (e) {
-        console.error('[saathi] turn failed', e instanceof Error ? e.message : e);
+        console.error('[saathi] turn failed');
         emit({ type: 'error', code: 'model' });
       }
       if (open) {
@@ -94,6 +99,7 @@ app.post('/api/speak', async (c) => {
 });
 
 const posterImageSchema = z.object({
+  style: z.enum(['daylight', 'festive', 'studio']).optional(),
   item: z.string().trim().min(1).max(120),
   work: z.string().trim().max(200).optional(),
   photo: photoSchema.optional(),
@@ -116,7 +122,7 @@ app.post('/api/poster-image', async (c) => {
     const image = await posterImage(req);
     return image ? c.json({ mime: image.mime, data: image.data }, 200, { 'Cache-Control': 'no-store' }) : none();
   } catch (e) {
-    console.error('[saathi] poster image failed', e instanceof Error ? e.message : e);
+    console.error('[saathi] poster image failed');
     return none();
   }
 });

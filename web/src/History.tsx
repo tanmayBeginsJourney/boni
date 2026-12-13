@@ -1,12 +1,15 @@
+import { Pin } from './Lock';
+import { Book } from './Book';
+import { Contact } from './Contact';
 // The history panel: this month's savings, past work grouped by day, and a quiet settings block.
 import { useEffect, useRef, useState } from 'react';
 import { LANGS } from '../../shared/types.js';
-import type { Card, Order } from '../../shared/types.js';
+import type { Order } from '../../shared/types.js';
 import { addDays } from '../../shared/dates.js';
-import { profitAt } from '../../shared/pricing.js';
 import { customerKey, ledgerCard, monthTotals } from '../../shared/select.js';
-import { STRINGS, fill, money } from '../../shared/strings.js';
-import { day, itemQty, owed, type Ctx } from './cards';
+import { describeActivity } from '../../shared/activity.js';
+import { LEAVE_DEMO, STRINGS } from '../../shared/strings.js';
+import type { Ctx } from './cards';
 import {
   clearAll,
   loadShop,
@@ -19,92 +22,13 @@ import {
   type Store,
 } from './store';
 
-type Entry = { key: string; day: string; rank: number; kind: string; title: string; detail: string; amount: string; open: Show };
 
-function attempt<T>(fn: () => T, fallback: T): T {
-  try {
-    return fn();
-  } catch {
-    return fallback;
-  }
-}
-
-/** Everything she has done, newest day first, built from her state and this session's posters. */
-function entries(st: Store, ctx: Ctx): Entry[] {
-  const { s, u } = ctx;
-  const { data, seen, today } = st;
-  const out: Entry[] = [];
-
-  for (const it of data.items) {
-    const sheet = it.sheet;
-    const costed = !!sheet && sheet.lines.length > 0 && it.unitCost !== undefined;
-    const batch = data.ledger.find((e) => e.kind === 'out' && e.id.startsWith(`out:${it.id}:`));
-    if (!costed && !batch) continue;
-    const profit = profitAt(it.unitCost ?? it.price, it.price, sheet?.units ?? 0, sheet?.hours ?? 0);
-    out.push({
-      key: `i:${it.id}`,
-      day: batch?.date ?? seen[`i:${it.id}`] ?? today,
-      rank: 0,
-      kind: u.kinds.price,
-      title: it.name,
-      detail:
-        costed && sheet
-          ? `${sheet.units} ${it.unit || s.piece} · ${fill(u.cost, { amt: money(it.unitCost ?? 0) })}`
-          : it.unit,
-      amount: money(it.price),
-      open: { kind: 'price', item: it, ...profit },
-    });
-  }
-
-  for (const o of data.orders) {
-    const bal = owed(o);
-    out.push({
-      key: `o:${o.id}`,
-      day: seen[`o:${o.id}`] ?? today,
-      rank: 1,
-      kind: o.time ? u.kinds.booking : u.kinds.order,
-      title: `${o.customer} · ${itemQty(o, data).replace(`${o.item} · `, '')}`,
-      detail: o.status === 'open' ? fill(s.dueBy, { day: day(o.due, ctx.lang, today) }) : s.status[o.status],
-      amount: bal > 0 ? fill(s.owes, { amt: money(bal) }) : money(o.total),
-      open: { kind: 'order', order: o, balance: bal },
-    });
-  }
-
-  for (const m of st.made) {
-    out.push({
-      key: `p:${m.key}`,
-      day: m.day,
-      rank: 2,
-      kind: u.kinds.poster,
-      title: m.card.title,
-      detail: m.sent ? u.sent : '',
-      amount: '',
-      open: m.card,
-    });
-  }
-
-  const byId = new Map<number, Order>(data.orders.map((o) => [o.id, o]));
-  data.ledger.forEach((e, i) => {
-    if (e.kind !== 'in') return;
-    const order = e.orderId !== undefined ? byId.get(e.orderId) : undefined;
-    const customer = order?.customer ?? e.note;
-    const balance = order
-      ? data.orders.filter((o) => customerKey(o.customer) === customerKey(order.customer)).reduce((sum, o) => sum + owed(o), 0)
-      : 0;
-    out.push({
-      key: `e:${e.id}:${i}`,
-      day: e.date,
-      rank: 3,
-      kind: u.kinds.paid,
-      title: customer,
-      detail: order ? itemQty(order, data) : '',
-      amount: money(e.amount),
-      open: { kind: 'payment', customer, amount: e.amount, balance },
-    });
-  });
-
-  return out.sort((a, b) => b.day.localeCompare(a.day) || a.rank - b.rank);
-}
+import {ArrowLeft,Search,ChevronRight,Settings,Volume2} from 'lucide-react';
+import {assistant,display,person,when,hour,cash} from './boni';
+import {Grid} from './MessageCard';
+import {balanceOf,customersCard,todayCard} from '../../shared/select.js';
+import {methodLabel} from '../../shared/strings.js';
+import {replay,quiet,nextMorning} from './store';
 
 function Switch({ label, on, onChange }: { label: string; on: boolean; onChange(on: boolean): void }) {
   return (
@@ -115,105 +39,97 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange(
   );
 }
 
-export function History({ st, ctx, open, onClose }: { st: Store; ctx: Ctx; open: boolean; onClose(): void }) {
-  const { s, u } = ctx;
-  const profile = st.data.profile;
-  const [askClear, setAskClear] = useState(false);
-  const [tab, setTab] = useState<'work' | 'settings'>('work');
-  const closeBtn = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setAskClear(false);
-    setTab('work');
-    requestAnimationFrame(() => closeBtn.current?.focus());
-  }, [open]);
-
-  const list = open ? attempt(() => entries(st, ctx), []) : [];
-  const month = attempt(() => monthTotals(st.data, st.today), { in: 0, out: 0, pending: 0 });
-  const yesterday = attempt(() => addDays(st.today, -1), '');
-  const dayLabel = (iso: string) => (iso === st.today ? s.today : iso === yesterday ? u.yesterday : day(iso, ctx.lang));
-
-  const pick = (show: Show) => {
-    openCard(show);
-    onClose();
-  };
-  const then = (fn: () => void) => () => {
-    fn();
-    onClose();
-  };
-
-  let lastDay = '';
-  return (
-    <>
-      <div className="scrim" data-open={open} onClick={onClose} />
-      <aside className="panel" data-open={open} role="dialog" aria-modal="true" aria-label={u.history} inert={!open}>
-        <div className="panel-head">
-          <h2>{tab === 'work' ? u.history : u.language}</h2>
-          <button
-            type="button"
-            className="panel-close panel-gear"
-            aria-label={u.language}
-            aria-pressed={tab === 'settings'}
-            onClick={() => setTab(tab === 'work' ? 'settings' : 'work')}
-          >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
-              <circle cx="16" cy="7" r="2" />
-              <circle cx="8" cy="17" r="2" />
-            </svg>
-          </button>
-          <button type="button" className="panel-close" ref={closeBtn} aria-label={s.close} onClick={onClose}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6 6 18" />
-            </svg>
-          </button>
-        </div>
-        <div className="panel-body">
-          {tab === 'work' ? (
-          <>
-          {profile ? (
-            <button
-              type="button"
-              className="saved"
-              onClick={() => pick(attempt<Card>(() => ledgerCard(st.data, st.today), { kind: 'catalog', items: st.data.items }))}
-            >
-              <span className="label">{u.monthSaved}</span>
-              <span className="saved-figure grad">{money(month.in - month.out)}</span>
-              <span className="label">{fill(u.owedLine, { amt: money(month.pending) })}</span>
-            </button>
-          ) : null}
-
-          {list.length ? (
-            list.map((e) => {
-              const head = e.day !== lastDay;
-              lastDay = e.day;
-              return (
-                <div key={e.key}>
-                  {head ? <p className="day">{dayLabel(e.day)}</p> : null}
-                  <button type="button" className="entry" onClick={() => pick(e.open)}>
-                    <span className="entry-words">
-                      <span className="kind">{e.kind}</span>
-                      <span className="entry-title">{e.title}</span>
-                      {e.detail ? <span className="label">{e.detail}</span> : null}
-                    </span>
-                    <span className="entry-amount">{e.amount}</span>
-                  </button>
-                </div>
-              );
-            })
-          ) : (
-            <p className="day">{s.empty}</p>
-          )}
-          </>
-          ) : (
-          <div className="settings">
+export function History({st,ctx,onClose,search}:{st:Store;ctx:Ctx;onClose():void;search():void}){
+  const {lang,data,today}=st,{s,u}=ctx,p=data.profile,profile=p;
+  const [askClear,setAskClear]=useState(false);
+  const name=display(assistant(p,st.contact),lang),hi=lang==='hi';
+  const t=(v:string)=>display(v,lang,name);
+  const who=(v:string)=>t(person(v,lang,p));
+  const tailor=/tailor|silai|boutique|stitch|suit|blouse|सिलाई|दर्जी/i.test(p?.work??'')||data.customers?.some(c=>c.fields.some(f=>/waist|kamar|chest|seena|कमर|सीना/i.test(f.label)));
+  const slot=!tailor&&(p?.schedule==='slot'||data.orders.some(o=>o.time)||/parlo|salon|mehndi|पार्लर|मेहंदी/i.test(p?.work??''));
+  const tabs=['Khata',slot?'Booking':'Order',...(tailor?['Naap']:slot?['Rate card']:[]),'Customer',...(!slot&&data.items.length?['Rate card']:[]),hi?'Saara hisaab':'History','Settings'];
+  const [tab,choose]=useState(0);
+  const list=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(list.current)list.current.scrollTop=0;quiet()},[tab]);
+  const current=tabs[tab], month=monthTotals(data,today);
+  const customers=customersCard(data).rows;
+  const dated=[...(data.customers??[])].sort((a,b)=>b.updated.localeCompare(a.updated));
+  const [expanded,expand]=useState<string[]>([]);
+  const then=(fn:()=>void)=>()=>{fn();onClose()};
+  const pick=(show:Show)=>{if(!st.reviewing)openCard(show);onClose()};
+  const latest=(key:string)=>data.orders.slice().reverse().find(o=>customerKey(o.customer)===customerKey(key)&&o.status!=='cancelled');
+  function item(a:string,b:string,right:React.ReactNode,action?:()=>void,time?:string){
+    const content=<>{time&&<span className="ba-time">{time}</span>}<span className="ba-main"><span className="ba-name">{t(a)}</span>{b&&<span className="ba-sub">{t(b)}</span>}</span><span className="ba-right">{right}</span></>;
+    return action?<button className="ba-rowi" onClick={action}>{content}</button>:<div className="ba-rowi">{content}</div>
+  }
+  function amount(n:number,tag?:boolean){
+    return <><span className="ba-amt">{cash(n)}</span>{tag!=null&&<span className={'bn-chip bn-chip--'+(tag?'due':'paid')}>{tag?(hi?'baaki':'due'):(hi?'mil gaya':'paid')}</span>}</>
+  }
+  const openJob=(o:Order)=>()=>pick({kind:'order',order:o,balance:balanceOf(o)});
+  const jobs=todayCard(data,today);
+  const work=[...jobs.due,...jobs.upcoming,...data.orders.filter(o=>o.status==='open'&&o.due>addDays(today,7)).sort((a,b)=>a.due.localeCompare(b.due))];
+  const next=work.find(o=>o.due>today||o.due===today&&(!o.time||o.time>=new Date().toTimeString().slice(0,5)))??work[0];
+  const timeline=data.ledger.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date)).filter(e=>e.kind==='in');
+  const empty=<p className="ba-rowi">{hi?'Abhi kuch nahi hai.':'Nothing here yet.'}</p>;
+  return <div className="bn-root shell book">
+    <header className="bn-header"><button className="bn-iconbtn" aria-label="Back" onClick={onClose}><ArrowLeft/></button>
+      <div className="bn-header__text"><div className="bn-header__name">Hisaab</div><div className="bn-header__status">{t([p?.name,p?.work].filter(Boolean).join(' '))}</div></div>
+      <button className="bn-iconbtn" aria-label="Search" onClick={search}><Search/></button></header>
+    <nav className="ba-tabs">{tabs.map((v,i)=><button className={'ba-tab'+(i===tab?' is-on':'')} key={v} aria-pressed={i===tab} onClick={e=>{choose(i);e.currentTarget.scrollIntoView({inline:'nearest',block:'nearest'})}}>{v==='Settings'?<Settings aria-label="Settings"/>:v}</button>)}</nav>
+    <div className="ba-info" ref={list}>
+      {tab===0&&<>
+        <button className="ba-block" onClick={()=>pick(ledgerCard(data,today))}>
+          <div className="ba-lab">{new Date(today+'T12:00:00Z').toLocaleString(hi?'en-IN':lang,{month:'long',timeZone:'UTC'})}</div>
+          <div className="ba-three">{[[hi?'Aaye':s.cameIn,month.in],[hi?'Kharch':s.spent,month.out],[hi?'Bache':s.saved,month.in-month.out]].map(([label,n])=><div key={label}><span>{t(String(label))}</span><b>{cash(+n)}</b></div>)}</div>
+        </button>
+        <div className="ba-sec">{hi?'Kiska baaki':t(u.whoOwes)}<span className="ba-right">{amount(month.pending)}</span></div>
+        {customers.filter(c=>c.balance>0).map(c=>{
+          const o=data.orders.find(o=>customerKey(o.customer)===customerKey(c.name)&&balanceOf(o)>0);
+          return <div key={c.name}>{item(who(c.name),o?o.item+', '+when(o.due,lang).split(', ').pop():'',amount(c.balance,true),()=>{expand([c.name]);choose(tabs.indexOf('Customer'))})}</div>
+        })}
+        <div className="ba-sec">{hi?'Haal hi mein mila':t(s.received)}</div>
+        {!timeline.length&&empty}
+        {timeline.slice(0,10).map(e=>{
+          const o=data.orders.find(o=>o.id===e.orderId);
+          return <div key={e.id}>{item(o?who(o.customer):e.note,[e.date===today?(hi?'Aaj':s.today):e.date===addDays(today,-1)?(hi?'Kal':u.yesterday):when(e.date,lang).split(', ').pop(),methodLabel(e.method,lang)].filter(Boolean).join(', '),amount(e.amount,false),o?openJob(o):undefined)}</div>
+        })}
+      </>}
+      {tab===1&&<>
+        {next?<div className="ba-block"><div className="ba-lab">{hi?'Agli':'Next'} {current}</div><div className="ba-big">{when(next.due,lang,today).split(',')[0]} {next.time&&hour(next.time,lang)}, {who(next.customer)}</div><span className="ba-sub">{t(next.item)}</span></div>:empty}
+        {work.map((o,i)=><div key={o.due+'/'+o.id}>
+          {o.due!==work[i-1]?.due&&<div className="ba-sec">{when(o.due,lang,today)}</div>}
+          {item(who(o.customer),o.item,o.planId?<ChevronRight/>:amount(balanceOf(o)||o.total,balanceOf(o)?true:o.paid&&!balanceOf(o)?false:undefined),o.planId?()=>choose(tabs.indexOf('Customer')):openJob(o),o.time&&hour(o.time,lang))}
+        </div>)}
+      </>}
+      {current==='Naap'&&<div className="measurements">{!dated.length&&empty}{dated.map((c,i)=>{
+        const desc=[latest(c.name)?.item,when(c.updated,lang).split(', ').pop()].filter(Boolean).join(', ');
+        return i<2||expanded.includes(c.name)?<button className="ba-naap" key={c.name} onClick={()=>pick({kind:'details',customer:c})}><span className="ba-name">{who(c.name)}</span><span className="ba-sub">{t(desc)}</span><Grid fields={c.fields.map(f=>({label:t(f.label),value:t(f.value)}))}/></button>:<div key={c.name}>{item(who(c.name),desc,<ChevronRight/>,()=>expand([...expanded,c.name]))}</div>
+      })}</div>}
+      {current==='Rate card'&&(!data.items.length?empty:data.items.map(i=><div key={i.id}>{item(i.name,i.unit,amount(i.price),()=>pick({kind:'catalog',items:[i]}))}</div>))}
+      {current==='Customer'&&(!customers.length?empty:customers.map(c=>{
+        const details=dated.find(d=>customerKey(d.name)===customerKey(c.name));
+        const all=data.orders.filter(o=>customerKey(o.customer)===customerKey(c.name));
+        return <div key={c.name}>{item(who(c.name),latest(c.name)?.item??'',amount(c.balance,c.balance?true:undefined),()=>expand(expanded.includes(c.name)?[]:[c.name]))}
+          {expanded.includes(c.name)&&<div className="ba-block">
+            {details&&<button onClick={()=>pick({kind:'details',customer:details})}><Grid fields={details.fields.map(f=>({label:t(f.label),value:t(f.value)}))}/></button>}
+            {all.map(o=><div key={o.id}>{item(o.item,o.due,amount(o.total),openJob(o))}</div>)}
+            {data.ledger.filter(e=>all.some(o=>o.id===e.orderId)).map(e=><div key={e.id}>{item(e.kind==='in'?s.received:s.spent,e.date,amount(e.amount))}</div>)}
+          </div>}</div>
+      }))}
+      {tab===tabs.length-2&&<><Book ctx={ctx} close={onClose}/>
+        {st.activity.slice().reverse().map(a=>{const v=describeActivity(a,lang);return v&&<div key={a.id}>{item(t(v),a.day+' · '+a.time,'#'+a.id,()=>replay(v))}</div>})}
+        {st.made.map(m=><div key={m.key}>{item(m.card.title,m.day,<ChevronRight/>,()=>pick(m.card))}</div>)}
+      </>}
+      {current==='Settings'?<div className="settings">
+            <Contact />
+            {!st.practice && <Pin />}
             <div className="set-row set-row--stack">
-              <span className="label">{u.language}</span>
+              <span className="label">{t(u.language)}</span>
               <span className="langs">
                 {LANGS.map((l) => (
                   <button type="button" className="pill" key={l} lang={l} aria-pressed={l === st.lang} onClick={() => setLang(l)}>
-                    {STRINGS[l].name}
+                    {l==='hi'?'Hindi':STRINGS[l].name}
                   </button>
                 ))}
               </span>
@@ -223,8 +139,10 @@ export function History({ st, ctx, open, onClose }: { st: Store; ctx: Ctx; open:
                 <span>UPI ID</span>
                 <input
                   type="text"
-                  value={profile.upi ?? ''}
-                  onChange={(e) => setUpi(e.target.value)}
+                  key={profile.upi}
+                  defaultValue={profile.upi ?? ''}
+                  onBlur={e=>{ if(e.target.value!==(profile.upi ?? ''))setUpi(e.target.value) }}
+                  onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}
                   placeholder="name@upi"
                   inputMode="email"
                   autoCapitalize="none"
@@ -234,39 +152,40 @@ export function History({ st, ctx, open, onClose }: { st: Store; ctx: Ctx; open:
                 />
               </label>
             ) : null}
-            <Switch label={s.speaker} on={st.speaker} onChange={setSpeaker} />
-            <Switch label={u.dark} on={st.theme === 'dark'} onChange={(on) => setTheme(on ? 'dark' : 'light')} />
+            <Switch label={hi?'Jawaab padhkar sunayein':t(s.speaker)} on={st.speaker} onChange={setSpeaker} />
+            <Switch label={hi?'Gehra rang':t(u.dark)} on={st.theme === 'dark'} onChange={(on) => setTheme(on ? 'dark' : 'light')} />
             <button type="button" className="set-row" onClick={then(() => loadShop('sunita'))}>
-              {s.seeSunita}
+              {t(s.seeSunita)}
             </button>
             <button type="button" className="set-row" onClick={then(() => loadShop('rita'))}>
-              {s.seeRita}
+              {t(s.seeRita)}
             </button>
-            {askClear ? (
+            {st.practice&&<button className="set-row" disabled={st.busy||st.reviewing} onClick={then(nextMorning)}>{hi?'Agla din':'Next day'} · {st.today}</button>}
+            {st.practice ? (
+              <button type="button" className="set-row" onClick={then(clearAll)}>{t(LEAVE_DEMO[st.lang])}</button>
+            ) : askClear ? (
               <div className="set-row set-row--stack" role="alert">
-                <span>{s.clear.ask}</span>
+                <span>{t(s.clear.ask)}</span>
                 <span className="confirm">
                   <button type="button" className="quiet quiet--alert" onClick={then(clearAll)}>
-                    {s.clear.yes}
+                    {t(s.clear.yes)}
                   </button>
                   <button type="button" className="quiet" onClick={() => setAskClear(false)}>
-                    {s.clear.no}
+                    {t(s.clear.no)}
                   </button>
                 </span>
               </div>
             ) : (
               <button type="button" className="set-row" onClick={() => setAskClear(true)}>
-                {s.clear.label}
+                {hi?'Sab mitaayein':t(s.clear.label)}
               </button>
             )}
             <button type="button" className="set-row" onClick={() => pick({ kind: 'help' })}>
-              {s.whatCan}
+              {t(s.whatCan)}
             </button>
-            {st.brain === 'demo' ? <p className="label demo-note">{s.demo}</p> : null}
-          </div>
-          )}
-        </div>
-      </aside>
-    </>
-  );
+            {st.brain === 'demo' ? <p className="label demo-note">{t(s.demo)}</p> : null}
+          </div>:<button className="ba-rowi" onClick={()=>st.speaking?quiet():replay(list.current?.innerText??current)} aria-label="Play"><Volume2/>{hi?'Suno':'Play'}</button>}
+    </div>
+    <button className="ba-hint" onClick={onClose}>{hi?'Kuch badalna ho toh '+name+' ko boliye':'To make changes, ask '+name}</button>
+  </div>
 }

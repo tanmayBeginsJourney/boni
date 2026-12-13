@@ -1,0 +1,9 @@
+/* Boni tokens as CSS variables, plus the Anek font faces. Load this first. Values mirror tokens/tokens.json. */
+@font-face{font-family:"Anek Latin";src:url("../fonts/AnekLatin-Variable.woff2") format("woff2");font-weight:100 800;font-display:swap}
+@font-face{font-family:"Anek Devanagari";src:url("../fonts/AnekDevanagari-Variable.woff2") format("woff2");font-weight:100 800;font-display:swap}
+:root{--yellow-100:#fffbd6;--yellow-300:#fdf380;--yellow-500:#ffd60a;--ink:#000000;--text:#1c1b16;--text-muted:#5a5645;--surface:#ffffff;--wallpaper:#f3ecd9;--wallpaper-doodle:#e0d5b2;--line:#e7e0cb;--bubble-in:#ffffff;--bubble-out:#fff5a3;--header:#fdf380;--wave-rest:rgba(0,0,0,0.45);--tick-read:#1565d8;--link:#1558c0;--paid:#17703f;--paid-soft:#e2f2e7;--due:#a8321a;--due-soft:#fbe6df;--rec:#d92d20;
+--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;--space-8:32px;
+--radius-xs:4px;--radius-sm:8px;--radius-md:12px;--radius-lg:18px;--radius-xl:24px;--radius-full:999px;
+--shadow-bubble:0 1px 1px rgba(0,0,0,0.10);--shadow-float:0 4px 14px rgba(0,0,0,0.18);
+--tap-min:48px;--mic-size:56px;--header-h:60px;--avatar-size:40px;--bar-w:3px;--bar-gap:2px;
+--font-ui:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;--font-display:"Anek Latin","Anek Devanagari",system-ui,sans-serif}

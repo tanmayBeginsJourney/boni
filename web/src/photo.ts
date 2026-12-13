@@ -1,8 +1,7 @@
-// Her photo, made small enough to send: a JPEG with its longest side at 1024.
+// Keep small handwriting legible while staying inside the turn's base64 budget.
 import type { Pending } from './store';
 
-const LONGEST = 1024;
-const QUALITY = 0.85;
+const LONGEST = 1536;
 
 /** Null when the file is not a picture the browser can read. */
 export async function shrink(file: Blob): Promise<Pending | null> {
@@ -19,10 +18,18 @@ export async function shrink(file: Blob): Promise<Pending | null> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     bmp.close?.();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY));
-    if (!blob) return null;
-    const data = canvas.toDataURL('image/jpeg', QUALITY).split(',')[1] ?? '';
-    return data ? { blob, photo: { mime: 'image/jpeg', data } } : null;
+    for (const quality of [0.9, 0.78, 0.62]) {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (!blob || blob.size > 1_875_000) continue;
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(reader.error);
+        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+        reader.readAsDataURL(blob);
+      });
+      if (data) return { blob, photo: { mime: 'image/jpeg', data } };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -32,15 +39,4 @@ export async function shrink(file: Blob): Promise<Pending | null> {
 export function imageIn(data: DataTransfer | null): File | null {
   for (const f of Array.from(data?.files ?? [])) if (f.type.startsWith('image/')) return f;
   return null;
-}
-
-const urls = new WeakMap<Blob, string>();
-/** One address per picture for the whole session, so an image never flickers between renders. */
-export function urlOf(blob: Blob): string {
-  let url = urls.get(blob);
-  if (!url) {
-    url = URL.createObjectURL(blob);
-    urls.set(blob, url);
-  }
-  return url;
 }

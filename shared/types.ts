@@ -10,6 +10,12 @@ export type Profile = {
   kind: 'goods' | 'service';
   upi?: string;
   hourlyRate?: number;
+  schedule?: 'deadline' | 'slot';
+  repeat?: boolean;
+  started?: string;
+  assistant?: string;
+  voice?: 'female' | 'male';
+  tone?: 'respectful' | 'casual';
 };
 
 export type CostLine = { label: string; amount: number; packing?: boolean };
@@ -35,6 +41,16 @@ export type Order = {
   paid: number;
   status: 'open' | 'delivered' | 'cancelled';
   note?: string;
+  fulfilled?: number;
+  refundDue?: number;
+  advanceKept?: boolean;
+  ready?: string;
+  estimate?: boolean;
+  created?: string;
+  opening?: boolean;
+  planId?: number;
+  period?: string;
+  customerFields?: CustomerDetails['fields'];
 };
 
 export type Entry = {
@@ -43,10 +59,34 @@ export type Entry = {
   kind: 'in' | 'out';
   amount: number;
   note: string;
+  method?: 'cash' | 'upi';
   orderId?: number;
+  refund?: boolean;
+};
+
+export type CustomerDetails = {
+  name: string;
+  updated: string;
+  fields: { label: string; value: string }[];
+};
+
+export type PlanRecord = {
+  id: number;
+  customer: string;
+  item: string;
+  start: string;
+  days: number[];
+  fee: number;
+  time?: string;
+  hours?: number;
+  end?: string;
+  pauses: { from: string; until: string }[];
 };
 
 export type State = {
+  plans?: PlanRecord[];
+  festivals?: { name: string; day: string }[];
+  customers?: CustomerDetails[];
   profile: Profile | null;
   items: Item[];
   orders: Order[];
@@ -89,6 +129,9 @@ export type Card =
   | {
       kind: 'poster';
       variant: 'product' | 'rate_card';
+      subject?: string;
+      photoMode?: 'original'|'enhance'|'generate';
+      style?: 'daylight' | 'festive' | 'studio';
       title: string;
       lines: string[];
       lineEn?: string;
@@ -96,8 +139,10 @@ export type Card =
       unit?: string;
       items?: Item[];
     }
-  | { kind: 'message'; to: string; text: string }
-  | { kind: 'links'; query: string; youtube: string; images: string };
+  | { kind: 'report'; title: string; rows: { label: string; value: string }[]; image?: boolean; fee?:number; date: string }
+  | { kind: 'details'; customer: CustomerDetails }
+  | { kind: 'message'; to: string; text: string; amount?: number }
+  | { kind: 'links'; query: string; youtube: string; images: string; results?: {title:string;url:string}[] };
 
 export type CardOf<K extends Card['kind']> = Extract<Card, { kind: K }>;
 
@@ -105,6 +150,7 @@ export type CardOf<K extends Card['kind']> = Extract<Card, { kind: K }>;
 export type Chip = { label: string; say?: string };
 
 export type TurnRequest = {
+  activity?: import('./activity.js').Activity[];
   text: string;
   via: 'voice' | 'chip' | 'typed';
   history: { role: 'user' | 'assistant'; text: string }[]; // last 12, text only
@@ -116,11 +162,11 @@ export type TurnRequest = {
   now: string; // browser-local HH:MM
 };
 
-// A downscaled JPEG, base64 without the data: prefix. Longest side 1024 px.
+// A downscaled JPEG, base64 without the data: prefix. Longest side 1536 px.
 export type Photo = { mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string };
 
 // POST /api/poster-image: returns { mime, data } for the poster's photo area, or 204 when no image key is set.
-export type PosterImageRequest = { item: string; work?: string; photo?: Photo };
+export type PosterImageRequest = { item: string; work?: string; style?: 'daylight' | 'festive' | 'studio'; photo?: Photo };
 
 // Names of the tools. `doing` events and `did` keys use these.
 export type ToolName =
@@ -128,7 +174,10 @@ export type ToolName =
   | 'price_batch'
   | 'price_service'
   | 'set_price'
+  | 'set_rates'
   | 'add_order'
+  | 'customer_details'
+  | 'record_expense'
   | 'record_payment'
   | 'update_order'
   | 'show'
@@ -137,7 +186,12 @@ export type ToolName =
   | 'find_tutorial'
   | 'ask'
   | 'undo'
-  | 'calculate';
+  | 'calculate'
+  | 'manage_plan'
+  | 'business_report'
+  | 'import_balances'
+  | 'repeat_order'
+  | 'promotion';
 
 // POST /api/turn answers with application/x-ndjson, one TurnEvent per line.
 export type TurnEvent =
